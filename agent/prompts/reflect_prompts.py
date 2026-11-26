@@ -30,18 +30,49 @@ DO NOT include any Markdown formatting or prose outside the JSON object.
 """
 
 
+DEFAULT_REFLECT_BATCH_CHARS = 8000
+CLOUD_REFLECT_BATCH_CHARS = 40000
+
+
+def partition_sections_for_reflection(
+    sections: dict[str, str],
+    max_batch_chars: int = DEFAULT_REFLECT_BATCH_CHARS,
+) -> list[dict[str, str]]:
+    """Partition section drafts into full-text batches within a character budget."""
+    if not sections:
+        return [{}]
+
+    batches: list[dict[str, str]] = []
+    current_batch: dict[str, str] = {}
+    current_chars = 0
+
+    for title, draft in sections.items():
+        entry_chars = len(title) + len(draft) + 16
+        if current_batch and current_chars + entry_chars > max_batch_chars:
+            batches.append(current_batch)
+            current_batch = {}
+            current_chars = 0
+        current_batch[title] = draft
+        current_chars += entry_chars
+
+    if current_batch:
+        batches.append(current_batch)
+
+    return batches
+
+
 def build_reflect_user_prompt(
     research_topic: str,
     outline: list[str],
     sections: dict[str, str],
 ) -> str:
-    """Format user prompt for the reflection and audit node."""
+    """Format user prompt for the reflection and audit node using full section drafts."""
     outline_text = "\n".join(f"- {s}" for s in outline)
 
-    drafts_text = []
-    for title, draft in sections.items():
-        snippet = draft[:800] + ("..." if len(draft) > 800 else "")
-        drafts_text.append(f"### {title}\n{snippet}\n")
+    drafts_text = [
+        f"### {title}\n{draft}\n"
+        for title, draft in sections.items()
+    ]
 
     combined_drafts = "\n".join(drafts_text) if drafts_text else "No sections drafted yet."
 
@@ -50,8 +81,8 @@ def build_reflect_user_prompt(
 Expected Outline:
 {outline_text}
 
-Draft Summaries:
+Drafted Sections:
 {combined_drafts}
 
-Please audit the drafts against the research topic and outline. Determine whether significant information gaps exist and formulate targeted follow-up queries if necessary.
+Please audit the drafted sections above against the research topic and outline. Determine whether significant information gaps exist and formulate targeted follow-up queries if necessary.
 """

@@ -9,8 +9,37 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        background: "var(--background)",
-        foreground: "var(--foreground)",
+        rail: "#0c0d10",
+        canvas: "#111216",
+        panel: "#16181e",
+        elevated: "#1e212a",
+        hairline: "#242732",
+        accent: "#5b8def",
+        ink: {
+          primary: "#e4e6eb",
+          secondary: "#9ba1b0",
+          muted: "#636978",
+        },
+      },
+      fontFamily: {
+        sans: [
+          "Inter",
+          "-apple-system",
+          "BlinkMacSystemFont",
+          '"Segoe UI"',
+          "Roboto",
+          "sans-serif",
+        ],
+        mono: [
+          '"JetBrains Mono"',
+          '"Fira Code"',
+          "ui-monospace",
+          "SFMono-Regular",
+          "Menlo",
+          "Monaco",
+          "Consolas",
+          "monospace",
+        ],
       },
     },
   },

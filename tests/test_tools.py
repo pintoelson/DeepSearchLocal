@@ -10,7 +10,12 @@ import pytest
 from mcp_server.server import create_mcp_server
 from mcp_server.tools.models import SearchResult
 from mcp_server.tools.scraper import fetch_page_markdown
-from mcp_server.tools.search import SearchBackendError, web_search
+from mcp_server.tools.search import (
+    SearchBackendError,
+    is_junk_url,
+    sanitize_search_query,
+    web_search,
+)
 from mcp_server.tools.ssrf import (
     SSRFSecurityError,
     safe_fetch_with_redirect_check,
@@ -282,10 +287,10 @@ async def test_web_search_empty_query():
 
 @pytest.mark.asyncio
 async def test_web_search_duckduckgo_success():
-    """Verify DuckDuckGo search maps raw items to SearchResult objects."""
+    """Verify DDGS search maps raw items to SearchResult objects and passes region='wt-wt'."""
     mock_raw_items = [
-        {"title": "Result 1", "href": "https://example.com/1", "body": "Snippet 1"},
-        {"title": "Result 2", "url": "https://example.com/2", "snippet": "Snippet 2"},
+        {"title": "Python Deep Research 1", "href": "https://example.com/1", "body": "Snippet 1"},
+        {"title": "Python Deep Research 2", "url": "https://example.com/2", "snippet": "Snippet 2"},
     ]
 
     mock_ddgs_instance = MagicMock()
@@ -297,12 +302,14 @@ async def test_web_search_duckduckgo_success():
         results = await web_search("python deep research", max_results=2)
         assert len(results) == 2
         assert isinstance(results[0], SearchResult)
-        assert results[0].title == "Result 1"
+        assert results[0].title == "Python Deep Research 1"
         assert results[0].url == "https://example.com/1"
         assert results[0].snippet == "Snippet 1"
-        assert results[1].title == "Result 2"
+        assert results[1].title == "Python Deep Research 2"
         assert results[1].url == "https://example.com/2"
         assert results[1].snippet == "Snippet 2"
+        _, kwargs = mock_ddgs_instance.text.call_args
+        assert kwargs.get("region") == "wt-wt"
 
 
 @pytest.mark.asyncio
@@ -315,7 +322,7 @@ async def test_web_search_duckduckgo_exponential_backoff_retry():
         mock_calls += 1
         if mock_calls < 3:
             raise RuntimeError("Rate limited 202")
-        return [SearchResult(title="Finally Recovered", url="https://example.com", snippet="OK")]
+        return [SearchResult(title="Finally Recovered", url="https://example.com", snippet="Test query OK")]
 
     with (
         patch("mcp_server.tools.search._sync_ddg_search", side_effect=faulty_ddg),
@@ -343,7 +350,7 @@ async def test_web_search_searxng_fallback():
                 SearchResult(
                     title="SearXNG Match",
                     url="https://searx.example.com",
-                    snippet="Found via SearXNG",
+                    snippet="Autonomous agents found via SearXNG",
                 )
             ],
         ),
@@ -367,7 +374,7 @@ async def test_web_search_tavily_fallback():
                 SearchResult(
                     title="Tavily Match",
                     url="https://tavily.example.com",
-                    snippet="Found via Tavily",
+                    snippet="LangGraph state machines found via Tavily",
                 )
             ],
         ),
@@ -377,6 +384,84 @@ async def test_web_search_tavily_fallback():
         results = await web_search("langgraph state machines", max_results=1)
         assert len(results) == 1
         assert results[0].title == "Tavily Match"
+
+
+def test_sanitize_search_query_and_junk_url_filter():
+    """Verify query sanitization strips noisy punctuation and junk URL filter catches portals."""
+    assert sanitize_search_query("FlashAttention-3 (PQKV, softmax, etc.) RTX 4090/4095/4099") == (
+        "FlashAttention-3 PQKV softmax RTX 4090 4095 4099"
+    )
+    assert is_junk_url("https://www.google.de/")
+    assert is_junk_url("https://maps.google.de/mapfiles/home3.html")
+    assert is_junk_url("https://www.weleda.de/kategorie/gesicht/hauttyp/trockene-haut-59")
+    assert is_junk_url("https://copilot.com/?msockid=12345")
+    assert is_junk_url("https://m.youtube.com/watch?v=abc")
+    assert not is_junk_url("https://arxiv.org/html/2407.08608v2")
+    assert not is_junk_url("https://docs.vllm.ai/en/latest/design/paged_attention.html")
+
+
+@pytest.mark.asyncio
+async def test_web_search_filters_junk_and_falls_back_on_off_topic_ddg_results():
+    """Verify off-topic DDG junk triggers fallback and returns [] when no fallback is set."""
+    junk_ddg_results = [
+        SearchResult(title="Google", url="https://www.google.de/", snippet="Suche"),
+        SearchResult(title="Weleda", url="https://www.weleda.de/kategorie/gesicht", snippet="Hautpflege"),
+        SearchResult(title="Random Blog", url="https://unrelated.example.org/cooking", snippet="Pasta recipes"),
+    ]
+
+    with (
+        patch("mcp_server.tools.search._sync_ddg_search", return_value=junk_ddg_results),
+        patch.dict(os.environ, {}, clear=True),
+    ):
+        results = await web_search("PagedAttention KV cache RTX 4090", max_results=5)
+        assert results == []
+
+    with (
+        patch("mcp_server.tools.search._sync_ddg_search", return_value=junk_ddg_results),
+        patch.dict(os.environ, {"SEARXNG_BASE_URL": "http://searxng.local:8080"}),
+        patch(
+            "mcp_server.tools.search._search_searxng",
+            new_callable=AsyncMock,
+            return_value=[
+                SearchResult(
+                    title="PagedAttention Memory Management",
+                    url="https://docs.vllm.ai/paged-attention",
+                    snippet="KV cache memory bottlenecks on RTX 4090 GPUs.",
+                )
+            ],
+        ),
+    ):
+        results = await web_search("PagedAttention KV cache RTX 4090", max_results=5)
+        assert len(results) == 1
+        assert results[0].url == "https://docs.vllm.ai/paged-attention"
+
+
+@pytest.mark.asyncio
+async def test_web_search_rejects_off_topic_single_generic_topic_word_match():
+    """Verify results matching only a generic topic word (e.g. 'memory') do not pass query filtering."""
+    off_topic_results = [
+        SearchResult(
+            title="Enterprise Hardware Security Modules",
+            url="https://utimaco.com/hardware-security",
+            snippet="High-throughput memory protection for enterprise systems.",
+        ),
+        SearchResult(
+            title="FlashAttention-3 Async Matrix Multiply",
+            url="https://arxiv.org/html/2407.08608v2",
+            snippet="Consumer GPU memory bandwidth considerations for attention.",
+        ),
+    ]
+
+    with (
+        patch("mcp_server.tools.search._sync_ddg_search", return_value=off_topic_results),
+        patch.dict(os.environ, {}, clear=True),
+    ):
+        results = await web_search(
+            query="PagedAttention KV cache RTX 4090",
+            max_results=5,
+            relevance_query="Compare FlashAttention-3 vs PagedAttention memory bottlenecks on consumer GPUs PagedAttention KV cache RTX 4090",
+        )
+        assert results == []
 
 
 @pytest.mark.asyncio

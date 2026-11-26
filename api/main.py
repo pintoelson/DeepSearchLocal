@@ -1,15 +1,71 @@
 """FastAPI entrypoint and application factory."""
 
+from __future__ import annotations
+
+import asyncio
+import os
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+
+from api.routes.models import router as models_router
+from api.routes.research import router as research_router
+from api.routes.services import router as services_router
+from api.routes.sessions import router as sessions_router
+from api.service_manager import ServiceName, get_service_manager
+from telemetry.manager import get_telemetry_manager
+
+
+async def _probe_service(base_url: str, path: str = "/") -> dict[str, str]:
+    """Asynchronously probe external service reachability with short timeout."""
+    target_url = f"{base_url.rstrip('/')}{path}"
+    try:
+        async with httpx.AsyncClient(timeout=1.5) as client:
+            response = await client.get(target_url)
+            if response.status_code < 500:
+                return {"status": "online", "url": base_url}
+            return {"status": "degraded", "url": base_url}
+    except Exception:  # noqa: BLE001
+        return {"status": "offline", "url": base_url}
+
+
+def _merge_service_status(
+    probe_result: dict[str, str],
+    service_name: ServiceName,
+) -> dict[str, Any]:
+    """Overlay non-blocking ServiceManager transitional states when probe is offline."""
+    merged: dict[str, Any] = dict(probe_result)
+    if merged.get("status") != "online":
+        runtime = get_service_manager().get_state(service_name)
+        if runtime.state in ("starting", "error"):
+            merged["status"] = runtime.state
+            if runtime.last_error:
+                merged["detail"] = runtime.last_error
+    return merged
 
 
 def create_app() -> FastAPI:
     """Create and configure the FastAPI application instance."""
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        # Start Ollama, Qdrant, and Arize Phoenix asynchronously without blocking API startup
+        service_manager = get_service_manager()
+        service_manager.start_all_background()
+        yield
+        # Gracefully stop session-owned services and telemetry on shutdown
+        await service_manager.shutdown()
+
     app = FastAPI(
         title="DeepSearch-Local API",
         description="Local-first autonomous deep research agent API",
         version="0.1.0",
+        lifespan=lifespan,
     )
 
     app.add_middleware(
@@ -20,9 +76,55 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
+    # Register API route modules
+    app.include_router(research_router)
+    app.include_router(models_router)
+    app.include_router(sessions_router)
+    app.include_router(services_router)
+
     @app.get("/health")
-    async def health_check():
-        return {"status": "ok", "service": "deepsearch-local-api"}
+    async def health_check() -> dict[str, Any]:
+        ollama_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
+        qdrant_url = os.getenv("QDRANT_URL", "http://localhost:6333")
+
+        ollama_check = _probe_service(ollama_url, "/")
+        qdrant_check = _probe_service(qdrant_url, "/healthz")
+
+        ollama_status, qdrant_status = await asyncio.gather(ollama_check, qdrant_check)
+        telemetry = get_telemetry_manager()
+        phoenix_runtime = get_service_manager().get_state("phoenix")
+
+        if telemetry.is_active:
+            phoenix_status = "online"
+        elif phoenix_runtime.state in ("starting", "error"):
+            phoenix_status = phoenix_runtime.state
+        elif telemetry.enabled:
+            phoenix_status = "offline"
+        else:
+            phoenix_status = "disabled"
+
+        phoenix_payload: dict[str, Any] = {
+            "provider": "arize-phoenix",
+            "status": phoenix_status,
+            "url": telemetry.get_trace_url(),
+        }
+        if phoenix_status == "error" and phoenix_runtime.last_error:
+            phoenix_payload["detail"] = phoenix_runtime.last_error
+
+        return {
+            "status": "ok",
+            "service": "deepsearch-local-api",
+            "dependencies": {
+                "ollama": _merge_service_status(ollama_status, "ollama"),
+                "qdrant": _merge_service_status(qdrant_status, "qdrant"),
+                "telemetry": phoenix_payload,
+            },
+        }
+
+    if os.getenv("SERVE_STATIC_WEB", "false").lower() in ("true", "1", "yes"):
+        static_dir = Path("web/out")
+        if static_dir.is_dir():
+            app.mount("/", StaticFiles(directory=str(static_dir), html=True), name="web-static")
 
     return app
 

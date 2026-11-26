@@ -5,7 +5,9 @@ from __future__ import annotations
 import logging
 import re
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
+from agent.nodes.synth import sanitize_synthesized_section
 from agent.state import ResearchState
 from rag.vector_store import EphemeralVectorStore
 
@@ -13,6 +15,71 @@ logger = logging.getLogger(__name__)
 
 # Matches [^chunk_id] syntax
 CITATION_TAG_PATTERN = re.compile(r"\[\^([a-zA-Z0-9_-]+)\]")
+# Only skip prepending "## {title}" when the draft already begins with an H2 heading
+SECTION_H2_PREFIX_PATTERN = re.compile(r"^##(?!#)\s+")
+ADJACENT_DUP_CITATION_PATTERN = re.compile(r"\[(\d+)\](?:[ \t]*\[\1\])+")
+_ORPHAN_SENTINEL = "\x00"
+_CODE_SEGMENT_PATTERN = re.compile(r"(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`)")
+_INLINE_MATH_PATTERN = re.compile(
+    r"(?<!\\)(?<!\$)\$(?!\$)(?!\s)([^\n$]+?)(?<!\s)(?<!\\)\$(?!\$)(?!\d)"
+)
+
+
+def _normalize_reference_url(url: str) -> str:
+    """Normalize a source URL so duplicate chunks from the same page share one reference."""
+    cleaned = url.strip()
+    if not cleaned:
+        return ""
+    parsed = urlsplit(cleaned)
+    if not parsed.scheme or not parsed.netloc:
+        return cleaned.rstrip("/")
+    return urlunsplit((
+        parsed.scheme.lower(),
+        parsed.netloc.lower(),
+        parsed.path.rstrip("/"),
+        parsed.query,
+        "",
+    ))
+
+
+def _clean_orphan_citation_whitespace(text: str) -> str:
+    """Collapse stray spaces left behind when orphan [^chunk_id] tags are stripped."""
+    if _ORPHAN_SENTINEL not in text:
+        return text
+
+    # Strip spaces + sentinel before closing punctuation (e.g., "GPUs \x00." -> "GPUs.")
+    cleaned = re.sub(r"[ \t]*(?:\x00[ \t]*)+(?=[.,;:!?)\]}])", "", text)
+    # Strip sentinel + trailing spaces immediately after opening brackets
+    cleaned = re.sub(r"(?<=[(\[{])[ \t]*(?:\x00[ \t]*)+", "", cleaned)
+    # Strip sentinel + spaces at the beginning of a line
+    cleaned = re.sub(r"(?m)^[ \t]*(?:\x00[ \t]*)+", "", cleaned)
+    # Strip spaces + sentinel at the end of a line
+    cleaned = re.sub(r"(?m)(?:[ \t]*\x00)+[ \t]*$", "", cleaned)
+    # Collapse spaces around sentinels between two non-whitespace tokens (e.g., "a \x00 b" -> "a b")
+    cleaned = re.sub(r"(?<=\S)[ \t]+(?:\x00[ \t]*)+(?=\S)", " ", cleaned)
+    return cleaned.replace(_ORPHAN_SENTINEL, "")
+
+
+def normalize_inline_latex_spacing(markdown: str) -> str:
+    """Insert missing whitespace around inline $...$ spans adjacent to prose tokens."""
+    if "$" not in markdown:
+        return markdown
+
+    segments = _CODE_SEGMENT_PATTERN.split(markdown)
+    for idx in range(0, len(segments), 2):
+        segment = segments[idx]
+        if "$" not in segment:
+            continue
+
+        def _pad_math(match: re.Match[str], src: str = segment) -> str:
+            start, end = match.span()
+            prefix = " " if start > 0 and re.match(r"[A-Za-z0-9%]", src[start - 1]) else ""
+            suffix = " " if end < len(src) and re.match(r"[A-Za-z0-9]", src[end]) else ""
+            return f"{prefix}{match.group(0)}{suffix}"
+
+        segments[idx] = _INLINE_MATH_PATTERN.sub(_pad_math, segment)
+
+    return "".join(segments)
 
 
 def compiler_node(
@@ -48,8 +115,8 @@ def compiler_node(
         len(chunk_lookup),
     )
 
-    # 2. Sequential Citation Normalization & Deduplication
-    canonical_chunk_to_num: dict[str, int] = {}
+    # 2. Sequential Citation Normalization & URL-based Reference Deduplication
+    reference_key_to_num: dict[str, int] = {}
     ordered_references: list[dict[str, Any]] = []
     orphan_tags_detected: list[str] = []
     citation_counter = 1
@@ -61,21 +128,24 @@ def compiler_node(
         if tag in chunk_lookup:
             matched_chunk = chunk_lookup[tag]
             canonical_id = str(matched_chunk.get("chunk_id", tag))
+            raw_url = str(matched_chunk.get("source_url", "")).strip()
+            norm_url = _normalize_reference_url(raw_url)
+            dedup_key = f"url:{norm_url}" if norm_url else f"chunk:{canonical_id}"
 
-            if canonical_id not in canonical_chunk_to_num:
-                canonical_chunk_to_num[canonical_id] = citation_counter
+            if dedup_key not in reference_key_to_num:
+                reference_key_to_num[dedup_key] = citation_counter
                 ordered_references.append({
                     "citation_num": citation_counter,
                     "chunk": matched_chunk,
                 })
                 citation_counter += 1
 
-            num = canonical_chunk_to_num[canonical_id]
+            num = reference_key_to_num[dedup_key]
             return f"[{num}]"
         else:
-            # Orphan / hallucinated citation tag: strip from text per design alignment
+            # Mark orphan / hallucinated citation tag for whitespace-safe stripping
             orphan_tags_detected.append(tag)
-            return ""
+            return _ORPHAN_SENTINEL
 
     # Determine section ordering
     ordered_sections: list[tuple[str, str]] = []
@@ -90,13 +160,19 @@ def compiler_node(
         if title not in existing_titles and draft:
             ordered_sections.append((title, draft))
 
-    # Normalize citations in each section
+    # Sanitize leaked prompt scaffolding, then normalize citations, whitespace, inline math, and headings
     compiled_sections: list[str] = []
     for title, draft in ordered_sections:
-        normalized_draft = CITATION_TAG_PATTERN.sub(normalize_match, draft)
-        # Ensure section begins with heading if draft doesn't already contain it
+        sanitized_draft = sanitize_synthesized_section(draft)
+        normalized_draft = CITATION_TAG_PATTERN.sub(normalize_match, sanitized_draft)
+        normalized_draft = _clean_orphan_citation_whitespace(normalized_draft)
+        normalized_draft = ADJACENT_DUP_CITATION_PATTERN.sub(r"[\1]", normalized_draft)
+        normalized_draft = normalize_inline_latex_spacing(normalized_draft)
+        # Ensure section begins with an H2 heading unless draft already starts with H2
         clean_draft = normalized_draft.strip()
-        if not clean_draft.startswith("#"):
+        if not clean_draft:
+            clean_draft = "*(No verified content available for this section.)*"
+        if not SECTION_H2_PREFIX_PATTERN.match(clean_draft):
             section_md = f"## {title}\n\n{clean_draft}"
         else:
             section_md = clean_draft

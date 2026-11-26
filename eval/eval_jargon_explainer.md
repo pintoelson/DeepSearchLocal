@@ -159,7 +159,7 @@ flowchart TD
     end
     
     B1 & B2 & B3 --> AgentHarness["Identical Cyclic LangGraph Agent Harness\n(Planner -> Search -> Ingest -> Synth -> Reflect -> Compile)"]
-    AgentHarness --> RagasSuite["Ragas Evaluation Framework + Cloud LLM Judge"]
+    AgentHarness --> PhoenixSuite["Phoenix Evals + Cloud LLM Judge"]
 ```
 
 ### Evaluated Agentic Metrics [PLACEHOLDER - Phase 6]:
@@ -186,7 +186,7 @@ The following components represent the current state and Phase 6 implementation 
 | `eval/metrics.py` | Implemented (Tier 1 metrics) | Add Ragas faithfulness and multi-turn claim verification extractors. |
 | `eval/llm_judge.py` | Implemented (Multi-tier judge) | Add end-to-end report evaluation rubrics for full research dossiers. |
 | `eval/model_runner.py` | Implemented (Ollama, HF, Mock) | Wire runner directly into LangGraph agent node executors. |
-| `eval/ragas_evaluator.py` | Scaffolded | **[PLACEHOLDER - Phase 6]** Connect Ragas `evaluate()` to compiled agent reports. |
+| `eval/phoenix_evaluator.py` | Implemented | Automated report evaluation using phoenix.evals. |
 | `eval/run_benchmark.py` | Implemented for single-turn tasks | **[PLACEHOLDER - Phase 6]** Add `--mode agent` to execute full LangGraph loops across 25 topics. |
 | `eval/test_dataset.json` | 25 Research prompts | Expand reference answers and gold-standard evaluation outlines. |
 
@@ -200,7 +200,7 @@ The following components represent the current state and Phase 6 implementation 
 | **Faithfulness Score** | Ratio of statements in an answer that can be inferred directly from the context. | Core metric in Phase 6 ensuring reports do not contain hallucinated facts. |
 | **Citation Precision** | Percentage of citation markers that accurately support the immediate preceding claim. | Ensures `[1]` and `[^chunk_id]` tags point to true source evidence. |
 | **Outline Coverage** | Ratio of user outline questions successfully addressed in the final text. | Verifies the agent followed the research plan without omitting topics. |
-| **Ragas** | Open-source framework for reference-free evaluation of RAG pipelines. | Used in Phase 6 to quantify faithfulness and answer relevancy. |
+| **phoenix.evals** | Built-in evaluation framework for tracing, faithfulness, and hallucination audits. | Standardized evaluation framework for DeepSearch-Local. |
 | **Multi-Tier Fallback** | Cascading architecture trying primary API, then secondary, then mock heuristics. | Guarantees evaluation benchmarks never crash due to API rate limits. |
 | **Gold Standard Dataset** | Hand-curated or frontier-distilled set of reference prompts and expected behaviors. | `eval/test_dataset.json` (25 complex research topics). |
 | **Orthogonal Decomposition**| Breaking a topic into non-overlapping, independent research perspectives. | Evaluation dimension verifying search queries cover distinct angles. |

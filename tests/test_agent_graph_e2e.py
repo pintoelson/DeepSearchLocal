@@ -205,3 +205,88 @@ async def test_graph_e2e_cyclic_self_correction():
         assert "Source A" in final_state["final_report"]
         assert "Source B" in final_state["final_report"]
         assert final_state["iteration_count"] == 2
+
+
+@pytest.mark.asyncio
+async def test_graph_e2e_skips_final_reflection_at_max_iterations():
+    """Verify max_iterations=2 executes 1 reflection+revision loop and skips wasted final reflection call."""
+
+    planner_resp = """{
+      "outline": ["1. Core Findings"],
+      "search_queries": ["initial query"]
+    }"""
+
+    reflect_first_pass = """{
+      "has_gaps": true,
+      "sections_to_revise": ["1. Core Findings"],
+      "unresolved_gaps": ["Need benchmark metrics"],
+      "follow_up_queries": ["benchmark metrics query"]
+    }"""
+
+    call_counts = {"reflect": 0, "synth": 0}
+
+    def mock_llm_handler(messages):
+        system_content = messages[0]["content"] if messages else ""
+        if "expert research planner" in system_content:
+            return planner_resp
+        elif "scientific research synthesizer" in system_content:
+            call_counts["synth"] += 1
+            return (
+                "Initial findings [^chunk_a]."
+                if call_counts["synth"] == 1
+                else "Revised findings with benchmarks [^chunk_a]."
+            )
+        elif "critical scientific research auditor" in system_content:
+            call_counts["reflect"] += 1
+            return reflect_first_pass
+        return "{}"
+
+    mock_llm = MockAgentLLM(custom_handler=mock_llm_handler)
+
+    chunk_a = DocumentChunk(
+        chunk_id="chunk_a",
+        source_url="https://source-a.com",
+        page_title="Source A",
+        heading_path="H1",
+        raw_content="Content A",
+        embedding_text="Content A",
+        token_count=10,
+        chunk_index=0,
+    )
+
+    mock_store = MagicMock()
+    mock_retriever = MagicMock()
+    mock_retriever.retrieve.return_value = [
+        ScoredChunk(chunk=chunk_a, hybrid_score=0.9, dense_score=0.9, sparse_score=0.9),
+    ]
+    mock_reranker = MagicMock()
+    mock_reranker.rerank.return_value = [
+        ScoredChunk(chunk=chunk_a, hybrid_score=0.9, dense_score=0.9, sparse_score=0.9, reranker_score=0.95),
+    ]
+
+    graph = build_research_graph(
+        llm=mock_llm,
+        vector_store=mock_store,
+        retriever=mock_retriever,
+        reranker=mock_reranker,
+    )
+
+    with patch("agent.nodes.search.web_search", new_callable=AsyncMock) as mock_search, \
+         patch("agent.nodes.search.fetch_page_markdown", new_callable=AsyncMock) as mock_scrape:
+        mock_search.return_value = [
+            SearchResult(title="Source", url="https://source.com", snippet="info")
+        ]
+        mock_scrape.return_value = "# Source\nText."
+
+        initial_state = ResearchState(
+            research_topic="Reflection Early Stop Benchmark",
+            max_iterations=2,
+            retain_collection=True,
+        )
+
+        final_state = await graph.ainvoke(initial_state)
+
+        assert call_counts["reflect"] == 1
+        assert call_counts["synth"] == 2
+        assert final_state["iteration_count"] == 1
+        assert "Revised findings with benchmarks [1]." in final_state["final_report"]

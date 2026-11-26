@@ -7,7 +7,7 @@ from typing import Any
 
 from langgraph.graph import END, START, StateGraph
 
-from agent.llm import AgentLLM, BaseAgentLLM
+from agent.llm import AgentLLM, BaseAgentLLM, emit_progress
 from agent.nodes.compile import compiler_node
 from agent.nodes.ingest import ingestion_node
 from agent.nodes.planner import planner_node
@@ -54,9 +54,19 @@ def build_research_graph(
         return await planner_node(state, llm=llm_instance)
 
     async def _search_step(state: ResearchState) -> dict[str, Any]:
+        await emit_progress({
+            "node": "search_scrape",
+            "phase": "started",
+            "status": f"Searching & scraping web sources (iteration {state.iteration_count}/{state.max_iterations})",
+        })
         return await search_scrape_node(state)
 
-    def _ingest_step(state: ResearchState) -> dict[str, Any]:
+    async def _ingest_step(state: ResearchState) -> dict[str, Any]:
+        await emit_progress({
+            "node": "ingestion",
+            "phase": "started",
+            "status": f"Chunking & indexing {len(state.raw_documents)} scraped documents into Qdrant",
+        })
         return ingestion_node(
             state,
             vector_store=store_instance,
@@ -64,6 +74,11 @@ def build_research_graph(
         )
 
     async def _synth_step(state: ResearchState) -> dict[str, Any]:
+        await emit_progress({
+            "node": "synthesis",
+            "phase": "started",
+            "status": "Retrieving hybrid evidence & drafting sections",
+        })
         return await synthesis_loop(
             state,
             llm=llm_instance,
@@ -72,9 +87,19 @@ def build_research_graph(
         )
 
     async def _reflect_step(state: ResearchState) -> dict[str, Any]:
+        await emit_progress({
+            "node": "reflection",
+            "phase": "started",
+            "status": f"Auditing drafts for coverage & gaps (iteration {state.iteration_count}/{state.max_iterations})",
+        })
         return await reflection_node(state, llm=llm_instance)
 
-    def _compile_step(state: ResearchState) -> dict[str, Any]:
+    async def _compile_step(state: ResearchState) -> dict[str, Any]:
+        await emit_progress({
+            "node": "compiler",
+            "phase": "started",
+            "status": "Normalizing citations & compiling final research report",
+        })
         return compiler_node(state, vector_store=store_instance)
 
     # 2. Add Nodes to Graph

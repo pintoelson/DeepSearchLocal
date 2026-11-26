@@ -21,6 +21,7 @@ class ResearchState(BaseModel):
     research_topic: str
     outline: list[str] = Field(default_factory=list)
     search_queries: Annotated[list[str], operator.add] = Field(default_factory=list)
+    executed_queries: Annotated[list[str], operator.add] = Field(default_factory=list)
     scraped_urls: Annotated[set[str], merge_url_sets] = Field(default_factory=set)
     evidence_chunks: Annotated[list[dict[str, Any]], operator.add] = Field(default_factory=list)
     raw_documents: list[dict[str, Any]] = Field(default_factory=list)

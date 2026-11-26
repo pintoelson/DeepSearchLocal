@@ -73,9 +73,14 @@ htmlcov/
 .mypy_cache/
 .ruff_cache/
 
+# Tauri Desktop Build
+src-tauri/target/
+src-tauri/gen/
+
 # Backups & Logs
 *.bak
 *.tmp
 *.temp
 *.log
 logs/
+temp/

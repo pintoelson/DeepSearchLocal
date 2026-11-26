@@ -54,15 +54,15 @@ flowchart TD
     MergedModel --> OllamaEngine
 
     subgraph Observability_Plane ["LLMOps & Tracing"]
-        Tracer[("Langfuse Cloud / Local Phoenix SQLite")]
+        Tracer[("Arize Phoenix Local SQLite Engine")]
     end
-    Agentic_Control_Plane -.->|OpenTelemetry Traces| Tracer
+    Agentic_Control_Plane -.->|OpenTelemetry / OpenInference| Tracer
 
     subgraph Evaluation_Plane [Standardized Agent Benchmark Suite]
-        RagasEval[Ragas Framework + Cloud LLM Judge]
         AgentHarness[Identical DeepSearch Agent Harness]
+        PhoenixEval[Phoenix Evals - Trace & Hallucination Judge]
     end
-    AgentHarness --> RagasEval
+    AgentHarness --> PhoenixEval
 ```
 
 ---
@@ -171,15 +171,16 @@ flowchart TD
 
 #### 3.6. LLM Observability & Tracing (LLMOps)
 
-* **Platform:** Dual-mode tracing support:
-  * **Option A (Default Local / Low-RAM):** Embedded local tracing via **Arize Phoenix** (SQLite-backed, minimal memory footprint) or Langfuse Cloud free-tier endpoint.
-  * **Option B (Dockerized Self-Hosted):** Full Langfuse Docker stack (Langfuse Server + PostgreSQL), recommended only on systems with $\ge 16$ GB host RAM.
-* **Instrumentation:** Automatic LangGraph tracing via OpenTelemetry / Langfuse callback handler.
+* **Platform: Arize Phoenix (Embedded Local / Low-RAM Engine):**
+  * Embedded local tracing via **Arize Phoenix** (SQLite-backed persistence, minimal ~150 MB memory footprint, served locally on port 6006, zero Docker containers).
+  * 100% offline, zero-account local observability designed specifically for consumer laptops (RTX 3050, 16 GB host RAM).
+* **Instrumentation:** Automatic LangGraph and tool tracing via OpenTelemetry and OpenInference (`openinference-instrumentation-langchain`).
 * **Monitored Telemetry:**
   * Full multi-step DAG trace graphs.
-  * Node-level latency breakdown (Planner vs. Search vs. Synthesis vs. Reflection).
-  * Prompt and completion token counts.
-  * Operational cost monitoring (\$0.00 for local SLM vs. cloud baseline equivalents).
+  * Node-level latency breakdown (Planner vs. Search vs. Ingest vs. Synthesis vs. Reflection vs. Compiler).
+  * Prompt and completion token counts and generation throughput (tokens/second).
+  * Operational cost monitoring ($0.00 for local SLM).
+  * 3D UMAP / t-SNE Vector Space projection of indexed RAG chunks.
 
 #### 3.7. Next.js Web Dashboard
 
@@ -190,7 +191,7 @@ flowchart TD
   * **Document Viewer:** Real-time markdown rendering with KaTeX math and tables.
   * **Interactive Citations:** Numbered citation pills (`[1]`) that trigger interactive popovers displaying source URL, title, and exact quoted snippet (populated dynamically from the SSE `citation_map` stream).
   * **Export Suite:** One-click "Export to Markdown" and "Print/Export to PDF".
-  * **Trace Link:** Direct hyperlink to the specific Phoenix or Langfuse execution trace.
+  * **Trace Link:** Direct hyperlink to the specific Phoenix execution trace (`http://localhost:6006/traces/{trace_id}`).
 
 ---
 
@@ -204,15 +205,27 @@ To validate the research hypothesis without confounding variables, the automated
 | **Baseline 2** | Llama 3.3 70B / GPT-4o-mini | Cloud (via OpenRouter API) | DeepSearch LangGraph Agent |
 | **Our System** | **Fine-Tuned 3B SLM (QLoRA)** | **Local (RTX 3050 - Ollama)** | **DeepSearch LangGraph Agent** |
 
-#### Evaluated Metrics (Ragas & TruLens with Cloud LLM Judge)
+#### 4.1. Dual-Framework Evaluation Strategy (Phoenix Evals + Ragas)
 
-An external frontier judge model (`gpt-4o` or `claude-3-5-sonnet`) evaluates the output runs across:
+An external frontier judge model (`gpt-4o` or `claude-3-5-sonnet`) evaluates the output runs using a complementary dual-framework approach:
+* **Arize Phoenix Evals:** Evaluates live execution traces, multi-turn LangGraph agent trajectories, tool JSON syntax adherence, and inline citation validity directly linked to OpenInference telemetry.
+* **Ragas (Retrieval Augmented Generation Assessment):** Evaluates the RAG pipeline quality across the classic RAG triad (Generation, Retrieval, and Alignment) to quantify retrieval precision, context recall, and synthesis faithfulness.
 
-1. **Faithfulness (Hallucination Detection):** Ratio of claims in generated reports directly verifiable from retrieved source URLs.
+#### 4.2. Evaluated Metrics Specification
+
+##### A. Phoenix Evals (Trace & Agent Trajectory Assessment)
+1. **Faithfulness (Hallucination Detection):** Ratio of claims in generated reports directly verifiable from retrieved source URLs (evaluated via `phoenix.evals.HALLUCINATION_PROMPT_TEMPLATE`).
 2. **Citation Precision:** Percentage of `[X]` citation markers that accurately support the immediate preceding sentence.
-3. **Outline Coverage:** Percentage of original research outline sub-questions answered in the final text.
+3. **Outline Coverage & Answer Relevance:** Percentage of original research outline sub-questions answered in the final text (evaluated via `phoenix.evals.QA_PROMPT_TEMPLATE`).
 4. **Tool Execution Success Rate:** Percentage of generated tool calls with 100% valid JSON syntax on first pass.
 5. **Inference Latency & Total Compute Cost:** Comparison of end-to-end wall-clock time and cost per research report.
+
+##### B. Ragas Metrics (RAG Engine & Synthesis Quality)
+1. **Faithfulness:** Quantifies factual consistency of generated section summaries and final report against the retrieved context passages ($F \in [0, 1]$).
+2. **Answer Relevance:** Evaluates how directly the synthesized report addresses the research prompt, penalizing redundant or evasive answers.
+3. **Context Precision:** Measures whether all ground-truth relevant chunks in the retrieved context are ranked higher by the Qdrant hybrid search and CPU cross-encoder reranker.
+4. **Context Recall:** Measures the extent to which retrieved passages captured all necessary information required to formulate comprehensive research sections.
+5. **Context Entities Recall / Aspect Critique:** Audits the retention of specialized domain entities, figures, and technical constraints through iterative retrieval and reflection cycles.
 
 ---
 
@@ -220,7 +233,7 @@ An external frontier judge model (`gpt-4o` or `claude-3-5-sonnet`) evaluates the
 
 ```text
 deepsearch-local/
-├── docker-compose.yml              # Orchestrates Qdrant and optional local telemetry
+├── docker-compose.yml              # Orchestrates Qdrant vector database
 ├── README.md                       # Architecture diagram, benchmark results, setup guide
 ├── .env.example                    # Environment variables (endpoints, fallbacks)
 │
@@ -230,6 +243,11 @@ deepsearch-local/
 │   ├── state.py                    # Pydantic state definition with Annotated reducers
 │   ├── nodes/                      # Planner, Search, Ingest, Synth (loop), Reflection, Compiler
 │   └── prompts/                    # System prompts & structured tool templates
+│
+├── telemetry/                      # Arize Phoenix Telemetry & Observability
+│   ├── __init__.py
+│   ├── manager.py                  # Phoenix app lifecycle & OpenInference instrumentor
+│   └── spans.py                    # Context managers for custom tool & RAG spans
 │
 ├── mcp_server/                     # Standalone Model Context Protocol Server (External Interop)
 │   ├── __init__.py
@@ -257,7 +275,8 @@ deepsearch-local/
 ├── eval/                           # Benchmark & Validation Suite
 │   ├── run_benchmark.py            # Automated test runner across models on identical agent harness
 │   ├── test_dataset.json           # 25 complex research benchmark prompts
-│   └── ragas_evaluator.py          # Ragas evaluator with Cloud LLM Judge
+│   ├── phoenix_evaluator.py        # Phoenix Evals with Cloud LLM Judge (trace & hallucination)
+│   └── ragas_evaluator.py          # Ragas RAG Triad & Context Metrics Evaluator
 │
 └── web/                            # Next.js Frontend Dashboard
     ├── package.json
@@ -271,7 +290,7 @@ deepsearch-local/
 ### 6. Implementation Milestones
 
 * **Phase 1: Environment Setup & Tool Plane**
-  * Configure Docker Compose for Qdrant and lightweight telemetry.
+  * Configure Docker Compose for Qdrant vector database.
   * Implement in-process search and scraping tools with SSRF guardrails and DDG backoff.
   * Expose tools through standalone MCP JSON-RPC server for external client compatibility.
 * **Phase 2: CPU-Offloaded Dynamic Hybrid RAG**
@@ -284,11 +303,11 @@ deepsearch-local/
 * **Phase 4: LangGraph Agent Orchestration & Self-Correction**
   * Construct cyclic state graph with section-by-section synthesis loop and targeted reflection.
   * Implement sequential citation normalization and bibliography compilation in `compiler_node`.
-  * Wire OpenTelemetry callbacks for end-to-end tracing.
+  * Wire OpenTelemetry & OpenInference via Arize Phoenix for end-to-end tracing.
 * **Phase 5: FastAPI Streaming Backend & Next.js UI**
   * Implement multi-channel SSE streaming (`token`, `agent_status`, `citation_map`) in FastAPI.
   * Build Next.js interface with real-time markdown, live graph drawer, and popover citations.
 * **Phase 6: Standardized Benchmarking & Validation**
-  * Execute Ragas benchmark suite comparing Base SLM vs. Cloud 70B vs. Fine-Tuned 3B SLM inside the identical agent harness.
-  * Evaluate faithfulness, citation precision, tool syntax validity, latency, and cost with a cloud LLM judge.
-  * Document findings and publish benchmark report in README.
+  * Execute dual benchmark suite (Phoenix Evals + Ragas) comparing Base SLM vs. Cloud 70B vs. Fine-Tuned 3B SLM inside the identical agent harness.
+  * Evaluate faithfulness, citation precision, tool syntax validity, Ragas context precision/recall, answer relevance, latency, and cost with a cloud LLM judge.
+  * Document findings, generate comparative radar charts/metrics tables, and publish benchmark report in README.

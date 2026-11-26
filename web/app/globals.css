@@ -3,12 +3,290 @@
 @tailwind utilities;
 
 :root {
-  --background: #09090b;
-  --foreground: #f4f4f5;
+  color-scheme: dark;
+  --bg-rail: #0c0d10;
+  --bg-canvas: #111216;
+  --bg-panel: #16181e;
+  --bg-elevated: #1e212a;
+  --border-hairline: #242732;
+  --text-primary: #e4e6eb;
+  --text-secondary: #9ba1b0;
+  --text-muted: #636978;
+  --accent: #5b8def;
 }
 
+html,
 body {
-  color: var(--foreground);
-  background: var(--background);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-rail);
+  color: var(--text-primary);
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Subtle custom scrollbars matching desktop workbench */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #2b2f3c;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #3a4052;
+}
+
+/* Markdown prose styling inside ReportCanvas */
+.workbench-prose {
+  font-size: 0.9375rem;
+  line-height: 1.72;
+  color: #dcdfe6;
+}
+
+.workbench-prose h1 {
+  font-size: 1.625rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  margin-top: 0;
+  margin-bottom: 1.25rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid #242732;
+  color: #f3f4f6;
+}
+
+.workbench-prose h2 {
+  font-size: 1.1875rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  margin-top: 2rem;
+  margin-bottom: 0.75rem;
+  color: #eef0f5;
+  scroll-margin-top: 1.5rem;
+}
+
+.workbench-prose h3 {
+  font-size: 1rem;
+  font-weight: 600;
+  margin-top: 1.5rem;
+  margin-bottom: 0.5rem;
+  color: #e2e5ed;
+}
+
+.workbench-prose p {
+  margin-top: 0.65rem;
+  margin-bottom: 0.85rem;
+}
+
+.workbench-prose ul,
+.workbench-prose ol {
+  margin-top: 0.5rem;
+  margin-bottom: 0.9rem;
+  padding-left: 1.35rem;
+}
+
+.workbench-prose ul {
+  list-style-type: disc;
+}
+
+.workbench-prose ol {
+  list-style-type: decimal;
+}
+
+.workbench-prose li {
+  margin-top: 0.25rem;
+  margin-bottom: 0.25rem;
+}
+
+.workbench-prose a {
+  color: #7aa2f7;
+  text-decoration: none;
+  border-bottom: 1px solid rgba(122, 162, 247, 0.35);
+}
+
+.workbench-prose a:hover {
+  border-bottom-color: #7aa2f7;
+}
+
+.workbench-prose blockquote {
+  border-left: 2px solid #5b8def;
+  padding-left: 0.9rem;
+  margin: 1rem 0;
+  color: #a6adbd;
+  font-style: normal;
+}
+
+.workbench-prose code {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.84em;
+  background: #1a1d26;
+  border: 1px solid #262a36;
+  padding: 0.1rem 0.32rem;
+  border-radius: 4px;
+  color: #d6deeb;
+}
+
+.workbench-prose pre {
+  background: #0d0e12;
+  border: 1px solid #242732;
+  border-radius: 6px;
+  padding: 0.85rem 1rem;
+  overflow-x: auto;
+  margin: 1rem 0;
+}
+
+.workbench-prose pre code {
+  background: transparent;
+  border: none;
+  padding: 0;
+  font-size: 0.8125rem;
+  line-height: 1.55;
+}
+
+.workbench-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1.15rem 0;
+  font-size: 0.875rem;
+}
+
+.workbench-prose th,
+.workbench-prose td {
+  border: 1px solid #262936;
+  padding: 0.5rem 0.7rem;
+  text-align: left;
+}
+
+.workbench-prose th {
+  background: #16181e;
+  font-weight: 600;
+  color: #e4e6eb;
+}
+
+.workbench-prose tr:nth-child(even) td {
+  background: rgba(255, 255, 255, 0.015);
+}
+
+.workbench-prose hr {
+  border: none;
+  border-top: 1px solid #242732;
+  margin: 1.5rem 0;
+}
+
+/* Crisp Paper reading mode for Document Canvas */
+.workbench-prose-paper {
+  color: #1c1e24;
+}
+
+.workbench-prose-paper h1 {
+  color: #111318;
+  border-bottom-color: #e2e4ea;
+}
+
+.workbench-prose-paper h2,
+.workbench-prose-paper h3 {
+  color: #181a20;
+}
+
+.workbench-prose-paper a {
+  color: #2659c7;
+  border-bottom-color: rgba(38, 89, 199, 0.3);
+}
+
+.workbench-prose-paper blockquote {
+  border-left-color: #2659c7;
+  color: #4b5263;
+}
+
+.workbench-prose-paper code {
+  background: #f0f2f6;
+  border-color: #dfe2ea;
+  color: #1c202a;
+}
+
+.workbench-prose-paper pre {
+  background: #f5f6f9;
+  border-color: #e2e4ea;
+}
+
+.workbench-prose-paper th,
+.workbench-prose-paper td {
+  border-color: #dcdfe8;
+}
+
+.workbench-prose-paper th {
+  background: #f3f4f8;
+  color: #181a20;
+}
+
+.workbench-prose-paper tr:nth-child(even) td {
+  background: #fafbfc;
+}
+
+.workbench-prose-paper hr {
+  border-top-color: #e2e4ea;
+}
+
+/* Print / Export to PDF academic dossier layout */
+@media print {
+  @page {
+    margin: 18mm 16mm;
+  }
+
+  html,
+  body {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #111318 !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only-container {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+  }
+
+  .workbench-prose,
+  .workbench-prose-paper {
+    color: #111318 !important;
+    max-width: 100% !important;
+    font-size: 10.5pt !important;
+  }
+
+  .workbench-prose h1,
+  .workbench-prose h2,
+  .workbench-prose h3 {
+    color: #000000 !important;
+    border-color: #d4d4d8 !important;
+    break-after: avoid;
+  }
+
+  .workbench-prose table,
+  .workbench-prose pre,
+  .workbench-prose blockquote {
+    break-inside: avoid;
+  }
+
+  .workbench-prose pre,
+  .workbench-prose code,
+  .workbench-prose th {
+    background: #f4f4f5 !important;
+    color: #18181b !important;
+    border-color: #d4d4d8 !important;
+  }
 }

@@ -5,22 +5,37 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from agent.llm import BaseAgentLLM, StructuredOutputParser
-from agent.prompts.reflect_prompts import REFLECT_SYSTEM_PROMPT, build_reflect_user_prompt
+from agent.llm import BaseAgentLLM, StructuredOutputParser, stream_context
+from agent.prompts.reflect_prompts import (
+    CLOUD_REFLECT_BATCH_CHARS,
+    DEFAULT_REFLECT_BATCH_CHARS,
+    REFLECT_SYSTEM_PROMPT,
+    build_reflect_user_prompt,
+    partition_sections_for_reflection,
+)
 from agent.state import ResearchState
 
 logger = logging.getLogger(__name__)
 
 
+def _append_unique_strings(target: list[str], candidates: Any) -> None:
+    """Append non-empty string items from candidates into target while preserving order."""
+    if not isinstance(candidates, list):
+        return
+    for item in candidates:
+        if isinstance(item, str) and item.strip() and item not in target:
+            target.append(item)
+
+
 async def reflection_node(state: ResearchState, llm: BaseAgentLLM) -> dict[str, Any]:
     """Execute the reflection and audit superstep.
 
-    Evaluates drafts against outline:
-    - If current iteration < max_iterations:
-      Audits section drafts and identifies missing facts.
-      If gaps exist and next iteration is within limit, triggers targeted revision loop.
-    - If max_iterations reached:
-      Halts revisions to prevent infinite cycling.
+    Evaluates full section drafts against outline:
+    - If next_iter < max_iterations:
+      Audits all section drafts (batched safely for model context) and identifies missing facts.
+      If gaps exist, triggers targeted revision loop.
+    - If next_iter >= max_iterations:
+      Skips LLM audit and halts revisions to prevent wasted generation and infinite cycling.
     """
     current_iter = state.iteration_count
     next_iter = current_iter + 1
@@ -30,11 +45,11 @@ async def reflection_node(state: ResearchState, llm: BaseAgentLLM) -> dict[str, 
         state.max_iterations,
     )
 
-    # If maximum iterations already reached prior to this step, route directly to compiler
-    if current_iter >= state.max_iterations:
+    # Skip reflection audit if no further revision loop is permitted
+    if next_iter >= state.max_iterations:
         logger.info(
-            "Max iterations limit reached (%d >= %d). Halting reflection cycles.",
-            current_iter,
+            "Max iterations limit reached (next_iter=%d >= max=%d). Skipping reflection audit.",
+            next_iter,
             state.max_iterations,
         )
         return {
@@ -44,51 +59,72 @@ async def reflection_node(state: ResearchState, llm: BaseAgentLLM) -> dict[str, 
             "search_queries": [],
         }
 
-    messages = [
-        {"role": "system", "content": REFLECT_SYSTEM_PROMPT},
-        {
-            "role": "user",
-            "content": build_reflect_user_prompt(
-                research_topic=state.research_topic,
-                outline=state.outline,
-                sections=state.sections,
-            ),
-        },
-    ]
+    provider = getattr(llm, "provider", None)
+    max_batch_chars = (
+        CLOUD_REFLECT_BATCH_CHARS
+        if isinstance(provider, str) and provider.lower() != "ollama"
+        else DEFAULT_REFLECT_BATCH_CHARS
+    )
+    batches = partition_sections_for_reflection(
+        state.sections,
+        max_batch_chars=max_batch_chars,
+    )
+    is_multi_batch = len(batches) > 1
 
-    try:
-        raw_output = await llm.agenerate(messages, temperature=0.2, max_tokens=1000)
-        parsed = StructuredOutputParser.extract_json(raw_output)
+    has_gaps = False
+    sections_to_revise: list[str] = []
+    unresolved_gaps: list[str] = []
+    follow_up_queries: list[str] = []
 
-        has_gaps = bool(parsed.get("has_gaps", False))
-        raw_sections = parsed.get("sections_to_revise", []) if has_gaps else []
-        unresolved_gaps = parsed.get("unresolved_gaps", []) if has_gaps else []
-        follow_up_queries = parsed.get("follow_up_queries", []) if has_gaps else []
+    for batch_idx, batch_sections in enumerate(batches, 1):
+        if is_multi_batch:
+            batch_outline = [s for s in state.outline if s in batch_sections] or list(batch_sections.keys())
+        else:
+            batch_outline = state.outline
 
-        if not isinstance(raw_sections, list):
-            raw_sections = []
-        if not isinstance(unresolved_gaps, list):
-            unresolved_gaps = []
-        if not isinstance(follow_up_queries, list):
-            follow_up_queries = []
+        messages = [
+            {"role": "system", "content": REFLECT_SYSTEM_PROMPT},
+            {
+                "role": "user",
+                "content": build_reflect_user_prompt(
+                    research_topic=state.research_topic,
+                    outline=batch_outline,
+                    sections=batch_sections,
+                ),
+            },
+        ]
 
-    except Exception as e:  # noqa: BLE001
-        logger.warning("Reflection parsing failed (%s). Assuming draft complete.", e)
-        has_gaps = False
-        raw_sections = []
+        try:
+            with stream_context("reflection", iteration=current_iter):
+                raw_output = await llm.agenerate(messages, temperature=0.2, max_tokens=1000)
+            parsed = StructuredOutputParser.extract_json(raw_output)
+            if not isinstance(parsed, dict):
+                raise TypeError(f"Expected JSON object from reflection, got {type(parsed).__name__}")
+
+            if not bool(parsed.get("has_gaps", False)):
+                continue
+
+            has_gaps = True
+            _append_unique_strings(sections_to_revise, parsed.get("sections_to_revise", []))
+            _append_unique_strings(unresolved_gaps, parsed.get("unresolved_gaps", []))
+            _append_unique_strings(follow_up_queries, parsed.get("follow_up_queries", []))
+
+        except Exception as e:  # noqa: BLE001
+            logger.warning(
+                "Reflection parsing failed for batch %d/%d (%s). Continuing.",
+                batch_idx,
+                len(batches),
+                e,
+            )
+
+    if not has_gaps:
+        sections_to_revise = []
         unresolved_gaps = []
         follow_up_queries = []
 
-    # If next iteration will hit or exceed max_iterations, we cannot schedule more revisions
-    if has_gaps and next_iter < state.max_iterations:
-        sections_to_revise = raw_sections
-    else:
-        if has_gaps:
-            logger.info("Gaps detected but next iteration %d reaches max_iterations %d. Finalizing draft.", next_iter, state.max_iterations)
-        sections_to_revise = []
-
     logger.info(
-        "Reflection audit result: %d sections to revise, %d follow-up queries generated (next_iter=%d)",
+        "Reflection audit result across %d batch(es): %d sections to revise, %d follow-up queries generated (next_iter=%d)",
+        len(batches),
         len(sections_to_revise),
         len(follow_up_queries),
         next_iter,
