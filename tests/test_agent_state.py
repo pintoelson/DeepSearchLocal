@@ -2,7 +2,7 @@
 
 import operator
 
-from agent.state import ResearchState
+from agent.state import ResearchState, merge_section_contexts
 
 
 def test_research_state_defaults():
@@ -42,3 +42,20 @@ def test_channel_reducers_behavior():
     c2 = [{"chunk_id": "c2"}]
     merged_chunks = operator.add(c1, c2)
     assert merged_chunks == [{"chunk_id": "c1"}, {"chunk_id": "c2"}]
+
+
+def test_merge_section_contexts_reducer():
+    existing = {
+        "1. Intro": [{"chunk_id": "c1", "raw_content": "Intro 1"}, {"chunk_id": "c2", "raw_content": "Intro 2"}],
+        "2. Untouched": [{"chunk_id": "c9", "raw_content": "Untouched"}],
+    }
+    update = {
+        "1. Intro": [{"chunk_id": "c3", "raw_content": "Intro 3"}, {"chunk_id": "c1", "raw_content": "Intro 1"}],
+    }
+    merged = merge_section_contexts(existing, update)
+
+    assert [c["chunk_id"] for c in merged["1. Intro"]] == ["c3", "c1", "c2"]
+    assert [c["chunk_id"] for c in merged["2. Untouched"]] == ["c9"]
+    # Existing dict must not be mutated and re-applying must be idempotent
+    assert [c["chunk_id"] for c in existing["1. Intro"]] == ["c1", "c2"]
+    assert merge_section_contexts(existing, merged) == merged

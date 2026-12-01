@@ -186,7 +186,7 @@ def compiler_node(
         )
 
     # 3. Construct Unified Bibliography
-    bibliography_lines = ["## References\n"]
+    bibliography_entries: list[str] = []
     citation_map: dict[str, dict[str, str]] = {}
 
     if ordered_references:
@@ -202,7 +202,7 @@ def compiler_node(
                 entry = f"[{num}] **{title}** - [{url}]({url})"
             else:
                 entry = f"[{num}] **{title}**"
-            bibliography_lines.append(entry)
+            bibliography_entries.append(entry)
 
             citation_map[str(num)] = {
                 "number": str(num),
@@ -212,13 +212,13 @@ def compiler_node(
                 "snippet": snippet,
             }
     else:
-        bibliography_lines.append("*(No external citations cited in this report)*")
+        bibliography_entries.append("*(No external citations cited in this report)*")
 
     # 4. Assemble Final Report
     report_title = state.research_topic.strip()
     report_header = f"# {report_title}\n\n"
     report_body = "\n\n".join(compiled_sections)
-    report_footer = "\n\n" + "\n".join(bibliography_lines)
+    report_footer = "\n\n## References\n\n" + "\n\n".join(bibliography_entries)
 
     final_report = report_header + report_body + report_footer
 

@@ -710,3 +710,18 @@ async def test_stream_research_preserves_accumulated_queries_and_urls_across_ite
         "https://arxiv.org/html/2407.08608v2",
         "https://docs.vllm.ai/paged-attention",
     ]
+
+
+def test_apply_state_update_merges_section_contexts():
+    from api.routes.research import _apply_state_update
+
+    state_data: dict = {}
+    _apply_state_update(
+        state_data,
+        {"section_contexts": {"1. Intro": [{"chunk_id": "c1", "raw_content": "Iter 0"}]}},
+    )
+    _apply_state_update(
+        state_data,
+        {"section_contexts": {"1. Intro": [{"chunk_id": "c2", "raw_content": "Iter 1"}]}},
+    )
+    assert [c["chunk_id"] for c in state_data["section_contexts"]["1. Intro"]] == ["c2", "c1"]

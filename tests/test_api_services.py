@@ -122,3 +122,32 @@ async def test_services_start_route_and_health_overlay():
             assert deps["ollama"]["status"] == "starting"
             assert deps["qdrant"]["status"] == "error"
             assert "Docker daemon stopped" in deps["qdrant"]["detail"]
+            assert deps["telemetry"]["status"] == "offline"
+
+
+@pytest.mark.asyncio
+async def test_health_probes_phoenix_reachability():
+    app = create_app()
+    fake_manager = MagicMock(spec=ServiceManager)
+    fake_manager.get_state = MagicMock(return_value=ServiceRuntimeState(state="idle"))
+
+    fake_telemetry = MagicMock()
+    fake_telemetry.enabled = True
+    fake_telemetry.is_active = True
+    fake_telemetry.base_url = "http://127.0.0.1:6006"
+    fake_telemetry.last_error = None
+    fake_telemetry.get_trace_url = MagicMock(return_value="http://127.0.0.1:6006/")
+
+    async def mock_probe_unreachable(base_url: str, path: str = "/"):
+        return {"status": "offline", "url": base_url}
+
+    with patch("api.main._probe_service", side_effect=mock_probe_unreachable), \
+         patch("api.main.get_service_manager", return_value=fake_manager), \
+         patch("api.main.get_telemetry_manager", return_value=fake_telemetry):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            health_resp = await client.get("/health")
+            assert health_resp.status_code == 200
+            tel = health_resp.json()["dependencies"]["telemetry"]
+            assert tel["status"] == "offline"

@@ -23,7 +23,7 @@ from agent.llm import (
     get_stream_context,
     progress_callback_context,
 )
-from agent.state import ResearchState, merge_url_sets
+from agent.state import ResearchState, merge_section_contexts, merge_url_sets
 from api.session_store import SessionRecord, SessionStore, get_session_store
 from rag.chunking import RecursiveMarkdownChunker
 from rag.hybrid_retriever import HybridRetriever
@@ -166,6 +166,10 @@ def _apply_state_update(state_data: dict[str, Any], node_output: dict[str, Any])
             existing_set = set(state_data.get(key) or set())
             incoming_set = set(value or set())
             state_data[key] = merge_url_sets(existing_set, incoming_set)
+        elif key == "section_contexts":
+            existing_ctx = dict(state_data.get(key) or {})
+            incoming_ctx = dict(value or {})
+            state_data[key] = merge_section_contexts(existing_ctx, incoming_ctx)
         else:
             state_data[key] = value
 
@@ -220,12 +224,6 @@ async def run_agent_pipeline(
         if isinstance(effective_llm, (AgentLLM, StreamingMockAgentLLM)):
             effective_llm.token_callback = _on_token
 
-        # Initialize trace session in telemetry manager
-        telemetry = get_telemetry_manager()
-        trace_session = telemetry.create_trace_session(session_id=initial_state.session_id)
-        trace_id = trace_session.trace_id
-        trace_url = trace_session.trace_url
-
         # Build graph
         graph = build_research_graph(
             llm=effective_llm,
@@ -235,121 +233,130 @@ async def run_agent_pipeline(
             chunker=chunker,
         )
 
-        # Emit initial start status with trace deep-link
-        await queue.put(
-            ServerSentEvent(
-                event="agent_status",
-                data=json.dumps({
-                    "node": "start",
-                    "phase": "started",
-                    "status": f"Initializing research session for '{initial_state.research_topic}'",
-                    "iteration": 0,
-                    "max_iterations": initial_state.max_iterations,
-                    "search_queries": [],
-                    "scraped_urls": [],
-                    "outline": [],
-                    "sections_completed": 0,
-                    "trace_id": trace_id,
-                    "trace_url": trace_url,
-                }),
-            )
-        )
-
+        # Initialize real OpenTelemetry root trace span for the research execution
+        telemetry = get_telemetry_manager()
         start_time = time.time()
         last_state_data: dict[str, Any] = initial_state.model_dump()
 
-        async def _on_progress(payload: dict[str, Any]) -> None:
-            nonlocal current_node
-            if payload.get("phase") == "evidence" and payload.get("evidence_chunks"):
-                await queue.put(
-                    ServerSentEvent(
-                        event="chunk_preview",
-                        data=json.dumps(payload["evidence_chunks"]),
-                    )
-                )
-                return
+        with telemetry.research_trace_span(
+            session_id=initial_state.session_id,
+            topic=initial_state.research_topic,
+        ) as trace_session:
+            trace_id = trace_session.trace_id
+            trace_url = trace_session.trace_url
 
-            if payload.get("phase") == "section_sync" and "content" in payload:
-                await queue.put(
-                    ServerSentEvent(
-                        event="token",
-                        data=json.dumps({
-                            "token": payload["content"],
-                            "node": "synthesis",
-                            "section": payload.get("section"),
-                            "iteration": payload.get("iteration", 0),
-                            "is_revision": bool(payload.get("is_revision", False)),
-                            "replace": True,
-                        }),
-                    )
-                )
-                return
-
-            node_name = str(payload.get("node", current_node))
-            current_node = node_name
+            # Emit initial start status with trace deep-link
             await queue.put(
                 ServerSentEvent(
                     event="agent_status",
                     data=json.dumps({
-                        "node": node_name,
-                        "phase": payload.get("phase", "started"),
-                        "status": payload.get("status", f"Running '{node_name}'"),
-                        "section": payload.get("section"),
-                        "section_index": payload.get("section_index"),
-                        "total_sections": payload.get("total_sections"),
-                        "is_revision": payload.get("is_revision"),
-                        "iteration": payload.get("iteration", last_state_data.get("iteration_count", 0)),
+                        "node": "start",
+                        "phase": "started",
+                        "status": f"Initializing research session for '{initial_state.research_topic}'",
+                        "iteration": 0,
                         "max_iterations": initial_state.max_iterations,
-                        "search_queries": _dedupe_preserve_order(last_state_data.get("search_queries", [])),
-                        "scraped_urls": sorted(str(u) for u in last_state_data.get("scraped_urls", [])),
-                        "outline": last_state_data.get("outline", []),
-                        "sections_completed": len(last_state_data.get("sections", {})),
+                        "search_queries": [],
+                        "scraped_urls": [],
+                        "outline": [],
+                        "sections_completed": 0,
                         "trace_id": trace_id,
                         "trace_url": trace_url,
                     }),
                 )
             )
 
-        # Stream graph node updates with live node/section start progress
-        with progress_callback_context(_on_progress):
-            async for update in graph.astream(initial_state, stream_mode="updates"):
-                for node_name, node_output in update.items():
-                    current_node = node_name
-                    _apply_state_update(last_state_data, node_output)
-
-                    search_queries = _dedupe_preserve_order(last_state_data.get("search_queries", []))
-                    scraped_urls = sorted(str(u) for u in last_state_data.get("scraped_urls", []))
-                    outline = last_state_data.get("outline", [])
-                    sections = last_state_data.get("sections", {})
-                    iteration_count = last_state_data.get("iteration_count", 0)
-
+            async def _on_progress(payload: dict[str, Any]) -> None:
+                nonlocal current_node
+                if payload.get("phase") == "evidence" and payload.get("evidence_chunks"):
                     await queue.put(
                         ServerSentEvent(
-                            event="agent_status",
+                            event="chunk_preview",
+                            data=json.dumps(payload["evidence_chunks"]),
+                        )
+                    )
+                    return
+
+                if payload.get("phase") == "section_sync" and "content" in payload:
+                    await queue.put(
+                        ServerSentEvent(
+                            event="token",
                             data=json.dumps({
-                                "node": node_name,
-                                "phase": "completed",
-                                "status": f"Node '{node_name}' completed execution",
-                                "iteration": iteration_count,
-                                "max_iterations": initial_state.max_iterations,
-                                "search_queries": search_queries,
-                                "scraped_urls": scraped_urls,
-                                "outline": outline,
-                                "sections_completed": len(sections),
-                                "trace_id": trace_id,
-                                "trace_url": trace_url,
+                                "token": payload["content"],
+                                "node": "synthesis",
+                                "section": payload.get("section"),
+                                "iteration": payload.get("iteration", 0),
+                                "is_revision": bool(payload.get("is_revision", False)),
+                                "replace": True,
                             }),
                         )
                     )
+                    return
 
-                    # Emit citation_map as separate event if generated by compiler
-                    if node_name == "compiler" and "citation_map" in node_output:
+                node_name = str(payload.get("node", current_node))
+                current_node = node_name
+                await queue.put(
+                    ServerSentEvent(
+                        event="agent_status",
+                        data=json.dumps({
+                            "node": node_name,
+                            "phase": payload.get("phase", "started"),
+                            "status": payload.get("status", f"Running '{node_name}'"),
+                            "section": payload.get("section"),
+                            "section_index": payload.get("section_index"),
+                            "total_sections": payload.get("total_sections"),
+                            "is_revision": payload.get("is_revision"),
+                            "iteration": payload.get("iteration", last_state_data.get("iteration_count", 0)),
+                            "max_iterations": initial_state.max_iterations,
+                            "search_queries": _dedupe_preserve_order(last_state_data.get("search_queries", [])),
+                            "scraped_urls": sorted(str(u) for u in last_state_data.get("scraped_urls", [])),
+                            "outline": last_state_data.get("outline", []),
+                            "sections_completed": len(last_state_data.get("sections", {})),
+                            "trace_id": trace_id,
+                            "trace_url": trace_url,
+                        }),
+                    )
+                )
+
+            # Stream graph node updates with live node/section start progress
+            with progress_callback_context(_on_progress):
+                async for update in graph.astream(initial_state, stream_mode="updates"):
+                    for node_name, node_output in update.items():
+                        current_node = node_name
+                        _apply_state_update(last_state_data, node_output)
+
+                        search_queries = _dedupe_preserve_order(last_state_data.get("search_queries", []))
+                        scraped_urls = sorted(str(u) for u in last_state_data.get("scraped_urls", []))
+                        outline = last_state_data.get("outline", [])
+                        sections = last_state_data.get("sections", {})
+                        iteration_count = last_state_data.get("iteration_count", 0)
+
                         await queue.put(
                             ServerSentEvent(
-                                event="citation_map",
-                                data=json.dumps(node_output["citation_map"]),
+                                event="agent_status",
+                                data=json.dumps({
+                                    "node": node_name,
+                                    "phase": "completed",
+                                    "status": f"Node '{node_name}' completed execution",
+                                    "iteration": iteration_count,
+                                    "max_iterations": initial_state.max_iterations,
+                                    "search_queries": search_queries,
+                                    "scraped_urls": scraped_urls,
+                                    "outline": outline,
+                                    "sections_completed": len(sections),
+                                    "trace_id": trace_id,
+                                    "trace_url": trace_url,
+                                }),
                             )
                         )
+
+                        # Emit citation_map as separate event if generated by compiler
+                        if node_name == "compiler" and "citation_map" in node_output:
+                            await queue.put(
+                                ServerSentEvent(
+                                    event="citation_map",
+                                    data=json.dumps(node_output["citation_map"]),
+                                )
+                            )
 
         # Emit completion summary and persist local dossier (without API keys)
         wall_clock = round(time.time() - start_time, 2)
@@ -372,6 +379,8 @@ async def run_agent_pipeline(
                         search_queries=_dedupe_preserve_order(last_state_data.get("search_queries", [])),
                         scraped_urls=sorted(str(u) for u in last_state_data.get("scraped_urls", [])),
                         citation_map=citation_map,
+                        evidence_chunks=list(last_state_data.get("evidence_chunks", [])),
+                        section_contexts=dict(last_state_data.get("section_contexts", {})),
                         final_report=final_report,
                         trace_id=trace_id,
                         trace_url=trace_url,

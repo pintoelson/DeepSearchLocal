@@ -31,10 +31,10 @@ async def reflection_node(state: ResearchState, llm: BaseAgentLLM) -> dict[str, 
     """Execute the reflection and audit superstep.
 
     Evaluates full section drafts against outline:
-    - If next_iter < max_iterations:
+    - If current_iter < max_iterations:
       Audits all section drafts (batched safely for model context) and identifies missing facts.
       If gaps exist, triggers targeted revision loop.
-    - If next_iter >= max_iterations:
+    - If current_iter >= max_iterations:
       Skips LLM audit and halts revisions to prevent wasted generation and infinite cycling.
     """
     current_iter = state.iteration_count
@@ -45,11 +45,11 @@ async def reflection_node(state: ResearchState, llm: BaseAgentLLM) -> dict[str, 
         state.max_iterations,
     )
 
-    # Skip reflection audit if no further revision loop is permitted
-    if next_iter >= state.max_iterations:
+    # Skip reflection audit once max_iterations cyclic loops have completed
+    if current_iter >= state.max_iterations:
         logger.info(
-            "Max iterations limit reached (next_iter=%d >= max=%d). Skipping reflection audit.",
-            next_iter,
+            "Max iterations limit reached (current_iter=%d >= max=%d). Skipping reflection audit.",
+            current_iter,
             state.max_iterations,
         )
         return {

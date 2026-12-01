@@ -14,6 +14,7 @@ from qdrant_client import QdrantClient, models
 
 from rag.embeddings import CPUEmbeddingPipeline
 from rag.models import DocumentChunk
+from telemetry.spans import embedding_span, record_embedding_batch
 
 logger = logging.getLogger(__name__)
 
@@ -140,8 +141,18 @@ class EphemeralVectorStore:
             batch_chunks = chunks[i : i + batch_size]
             batch_texts = texts_to_embed[i : i + batch_size]
 
-            # Generate CPU dense vectors
-            dense_vectors = self.embedding_pipeline.embed_chunks_dense(batch_texts)
+            # Generate CPU dense vectors and emit OpenInference EMBEDDING span for Phoenix projection
+            dense_model_name = getattr(
+                self.embedding_pipeline,
+                "dense_model_name",
+                CPUEmbeddingPipeline.DEFAULT_DENSE_MODEL,
+            )
+            with embedding_span(
+                model_name=dense_model_name,
+                attributes={"session_id": session_id, "chunk_count": len(batch_texts)},
+            ) as emb_span:
+                dense_vectors = self.embedding_pipeline.embed_chunks_dense(batch_texts)
+                record_embedding_batch(emb_span, batch_texts, dense_vectors)
 
             # Generate CPU sparse vectors
             sparse_vectors = self.embedding_pipeline.embed_chunks_sparse(batch_texts)

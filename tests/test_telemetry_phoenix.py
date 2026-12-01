@@ -1,11 +1,24 @@
 """Unit tests for Arize Phoenix telemetry manager and custom span context managers."""
 
 import os
+from unittest.mock import MagicMock, patch
 
 import pytest
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
+from rag.models import DocumentChunk
+from rag.vector_store import EphemeralVectorStore
 from telemetry.manager import TelemetryManager, TraceSession, get_telemetry_manager
-from telemetry.spans import HAS_OTEL, rag_retrieval_span, rerank_span, tool_span
+from telemetry.spans import (
+    HAS_OTEL,
+    embedding_span,
+    rag_retrieval_span,
+    record_embedding_batch,
+    rerank_span,
+    tool_span,
+)
 
 
 def test_telemetry_manager_singleton():
@@ -17,15 +30,79 @@ def test_telemetry_manager_singleton():
     assert mgr1.port == int(os.getenv("PHOENIX_PORT", "6006"))
 
 
-def test_create_trace_session():
-    """Verify deterministic trace session generation and deep link formatting."""
-    mgr = get_telemetry_manager()
-    session = mgr.create_trace_session(session_id="test_sess_123")
+def test_create_trace_session_and_relay_project_url():
+    """Verify TraceSession formatting uses Relay global project ID when available and falls back safely."""
+    mgr = TelemetryManager()
 
-    assert isinstance(session, TraceSession)
-    assert session.session_id == "test_sess_123"
-    assert len(session.trace_id) == 32
-    assert f":{mgr.port}/projects/{mgr.project_name}/traces/{session.trace_id}" in session.trace_url
+    # Fallback when Phoenix REST API is unreachable: points to root rather than invalid /projects/<name>
+    with patch("telemetry.manager.httpx.get", side_effect=OSError("connection refused")):
+        fallback_session = mgr.create_trace_session(session_id="test_sess_fallback")
+        assert isinstance(fallback_session, TraceSession)
+        assert fallback_session.session_id == "test_sess_fallback"
+        assert len(fallback_session.trace_id) == 32
+        assert fallback_session.trace_url == f"{mgr.base_url}/"
+
+    # Resolved Relay global project ID URL formatting
+    mock_resp = MagicMock()
+    mock_resp.status_code = 200
+    mock_resp.json.return_value = {"data": {"id": "UHJvamVjdDoy", "name": mgr.project_name}}
+    with patch("telemetry.manager.httpx.get", return_value=mock_resp) as mock_get:
+        session = mgr.create_trace_session(session_id="test_sess_123")
+        assert session.trace_url == f"{mgr.base_url}/projects/UHJvamVjdDoy/traces/{session.trace_id}"
+        assert mgr.get_trace_url() == f"{mgr.base_url}/projects/UHJvamVjdDoy"
+        # Second call uses cached Relay project ID without extra HTTP lookup
+        assert mock_get.call_count == 1
+
+
+def test_start_fails_closed_when_launch_app_returns_none():
+    """Verify TelemetryManager does not mark active if px.launch_app returns None."""
+    mgr = TelemetryManager()
+    with patch("telemetry.manager.px.active_session", return_value=None), \
+         patch.object(mgr, "_is_phoenix_listening", return_value=False), \
+         patch("telemetry.manager.px.launch_app", return_value=None):
+        mgr.start()
+        assert mgr.is_active is False
+        assert mgr.last_error is not None
+        assert "failed to start" in mgr.last_error.lower()
+
+
+def test_start_attaches_to_external_phoenix_server():
+    """Verify TelemetryManager attaches cleanly when Phoenix is already running on host:port."""
+    mgr = TelemetryManager()
+    fake_provider = TracerProvider()
+    fake_instrumentor = MagicMock()
+    fake_instrumentor.is_instrumented_by_opentelemetry = False
+
+    with patch("telemetry.manager.px.active_session", return_value=None), \
+         patch.object(mgr, "_is_phoenix_listening", return_value=True), \
+         patch("telemetry.manager.px.launch_app") as mock_launch, \
+         patch("telemetry.manager.register_phoenix_tracer", return_value=fake_provider) as mock_reg, \
+         patch("telemetry.manager.LangChainInstrumentor", return_value=fake_instrumentor), \
+         patch.object(mgr, "resolve_project_id", return_value="UHJvamVjdDoy"):
+        mgr.start()
+        mock_launch.assert_not_called()
+        mock_reg.assert_called_once()
+        assert mock_reg.call_args.kwargs["set_global_tracer_provider"] is False
+        assert mgr.is_active is True
+        assert mgr.is_owned_embedded is False
+
+
+def test_research_trace_span_shares_real_otel_trace_id():
+    """Verify research_trace_span emits a real 32-hex OTel trace_id shared with child spans."""
+    mgr = TelemetryManager()
+    mgr._tracer_provider = TracerProvider()
+
+    with (
+        patch.object(mgr, "resolve_project_id", return_value="UHJvamVjdDoy"),
+        patch("telemetry.spans.get_telemetry_manager", return_value=mgr),
+        mgr.research_trace_span(session_id="sess_real", topic="Test Topic") as trace_sess,
+    ):
+        assert len(trace_sess.trace_id) == 32
+        assert int(trace_sess.trace_id, 16) != 0
+        assert trace_sess.trace_url == f"{mgr.base_url}/projects/UHJvamVjdDoy/traces/{trace_sess.trace_id}"
+        with tool_span("web_search", {"query": "test"}) as child_span:
+            child_trace_id = format(child_span.get_span_context().trace_id, "032x")
+            assert child_trace_id == trace_sess.trace_id
 
 
 def test_tool_span_execution():
@@ -45,3 +122,74 @@ def test_rag_spans():
 
     with rerank_span(query="AMD Ryzen 7000", candidate_count=15, top_k=4):
         pass
+
+
+def test_embedding_span_records_openinference_vectors():
+    """Verify embedding_span + record_embedding_batch emits OpenInference EMBEDDING attributes."""
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    mgr = TelemetryManager()
+    mgr._tracer_provider = provider
+
+    with (
+        patch("telemetry.spans.get_telemetry_manager", return_value=mgr),
+        embedding_span(
+            model_name="BAAI/bge-small-en-v1.5",
+            attributes={"session_id": "sess_emb", "chunk_count": 2},
+        ) as span,
+    ):
+        record_embedding_batch(
+            span,
+            texts=["Chunk one text", "Chunk two text"],
+            vectors=[[0.1, 0.2, 0.3], [0.4, 0.5, 0.6]],
+        )
+
+    finished = exporter.get_finished_spans()
+    assert len(finished) == 1
+    attrs = dict(finished[0].attributes or {})
+    assert attrs["openinference.span.kind"] == "EMBEDDING"
+    assert attrs["embedding.model_name"] == "BAAI/bge-small-en-v1.5"
+    assert attrs["rag.session_id"] == "sess_emb"
+    assert attrs["embedding.embeddings.0.embedding.text"] == "Chunk one text"
+    assert list(attrs["embedding.embeddings.0.embedding.vector"]) == pytest.approx([0.1, 0.2, 0.3])
+    assert attrs["embedding.embeddings.1.embedding.text"] == "Chunk two text"
+    assert list(attrs["embedding.embeddings.1.embedding.vector"]) == pytest.approx([0.4, 0.5, 0.6])
+
+
+def test_vector_store_add_documents_emits_embedding_span():
+    """Verify EphemeralVectorStore.add_documents exports chunk vectors as EMBEDDING spans."""
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    mgr = TelemetryManager()
+    mgr._tracer_provider = provider
+
+    mock_pipeline = MagicMock()
+    mock_pipeline.dense_model_name = "BAAI/bge-small-en-v1.5"
+    mock_pipeline.embed_chunks_dense.return_value = [[0.25] * 384]
+    mock_pipeline.embed_chunks_sparse.return_value = [{"indices": [1, 2], "values": [0.5, 0.8]}]
+
+    store = EphemeralVectorStore(use_memory=True, embedding_pipeline=mock_pipeline)
+    chunk = DocumentChunk(
+        chunk_id="emb_chunk_1",
+        source_url="https://example.com",
+        page_title="Test Page",
+        heading_path="Overview",
+        raw_content="Vector telemetry test content.",
+        embedding_text="Test Page > Overview\nVector telemetry test content.",
+        token_count=8,
+        chunk_index=0,
+    )
+
+    with patch("telemetry.spans.get_telemetry_manager", return_value=mgr):
+        upserted = store.add_documents("sess_vec", [chunk])
+
+    assert upserted == 1
+    finished = exporter.get_finished_spans()
+    assert len(finished) == 1
+    attrs = dict(finished[0].attributes or {})
+    assert attrs["openinference.span.kind"] == "EMBEDDING"
+    assert attrs["rag.session_id"] == "sess_vec"
+    assert len(attrs["embedding.embeddings.0.embedding.vector"]) == 384
+    assert "Vector telemetry test content." in attrs["embedding.embeddings.0.embedding.text"]

@@ -41,10 +41,12 @@ def test_compiler_two_pass_citations_normalization():
     # Repeated citation [^c8a1f29b] gets same marker [1], new citation gets [2]
     assert "7950X reaches 230W [1] while 13900K pulls 310W [2]." in final_report
 
-    # 2. Verify References section
-    assert "## References" in final_report
-    assert "[1] **AnandTech Ryzen 7000 Review** - [https://anandtech.com/ryzen7000](https://anandtech.com/ryzen7000)" in final_report
-    assert "[2] **Tom's Hardware 13900K Review** - [https://tomshardware.com/13900k](https://tomshardware.com/13900k)" in final_report
+    # 2. Verify References section separates entries by blank lines for CommonMark rendering
+    assert "## References\n\n" in final_report
+    assert (
+        "[1] **AnandTech Ryzen 7000 Review** - [https://anandtech.com/ryzen7000](https://anandtech.com/ryzen7000)\n\n"
+        "[2] **Tom's Hardware 13900K Review** - [https://tomshardware.com/13900k](https://tomshardware.com/13900k)"
+    ) in final_report
 
     # 3. Verify citation_map
     assert "1" in citation_map

@@ -121,7 +121,7 @@ def build_research_graph(
     def should_continue_research(state: ResearchState) -> str:
         """Route conditionally based on reflection audit and iteration guardrail."""
         has_revisions = len(state.sections_to_revise) > 0
-        within_limits = state.iteration_count < state.max_iterations
+        within_limits = state.iteration_count <= state.max_iterations
 
         if has_revisions and within_limits:
             logger.info(

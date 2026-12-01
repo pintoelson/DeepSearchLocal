@@ -260,12 +260,12 @@ class ServiceManager:
             try:
                 await asyncio.to_thread(telemetry.start)
                 if telemetry.is_active:
-                    self._owned_phoenix = True
+                    self._owned_phoenix = telemetry.is_owned_embedded
                     self._states["phoenix"] = ServiceRuntimeState(state="online", last_error=None)
                 else:
                     self._states["phoenix"] = ServiceRuntimeState(
                         state="error",
-                        last_error="Arize Phoenix did not become active",
+                        last_error=telemetry.last_error or "Arize Phoenix did not become active",
                     )
             except Exception as exc:  # noqa: BLE001
                 self._states["phoenix"] = ServiceRuntimeState(
@@ -323,9 +323,11 @@ class ServiceManager:
             self._owned_qdrant_container = False
 
         telemetry = get_telemetry_manager()
-        if telemetry.is_active or self._owned_phoenix:
+        if self._owned_phoenix and telemetry.is_owned_embedded:
             await asyncio.to_thread(telemetry.stop)
             self._owned_phoenix = False
+        elif telemetry.is_active:
+            await asyncio.to_thread(telemetry.force_flush)
 
 
 _service_manager: ServiceManager | None = None

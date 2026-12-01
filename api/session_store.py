@@ -32,6 +32,8 @@ class SessionRecord(BaseModel):
     search_queries: list[str] = Field(default_factory=list)
     scraped_urls: list[str] = Field(default_factory=list)
     citation_map: dict[str, dict[str, str]] = Field(default_factory=dict)
+    evidence_chunks: list[dict[str, Any]] = Field(default_factory=list)
+    section_contexts: dict[str, list[dict[str, Any]]] = Field(default_factory=dict)
     final_report: str = ""
     trace_id: str | None = None
     trace_url: str | None = None

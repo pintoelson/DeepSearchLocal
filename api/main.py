@@ -9,9 +9,12 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+
+load_dotenv()
 
 from api.routes.models import router as models_router
 from api.routes.research import router as research_router
@@ -86,30 +89,43 @@ def create_app() -> FastAPI:
     async def health_check() -> dict[str, Any]:
         ollama_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
         qdrant_url = os.getenv("QDRANT_URL", "http://localhost:6333")
+        telemetry = get_telemetry_manager()
 
         ollama_check = _probe_service(ollama_url, "/")
         qdrant_check = _probe_service(qdrant_url, "/healthz")
+        phoenix_check = _probe_service(telemetry.base_url, "/")
 
-        ollama_status, qdrant_status = await asyncio.gather(ollama_check, qdrant_check)
-        telemetry = get_telemetry_manager()
+        ollama_status, qdrant_status, phoenix_probe = await asyncio.gather(
+            ollama_check,
+            qdrant_check,
+            phoenix_check,
+        )
         phoenix_runtime = get_service_manager().get_state("phoenix")
+        phoenix_reachable = phoenix_probe.get("status") == "online"
 
-        if telemetry.is_active:
+        if not telemetry.enabled:
+            phoenix_status = "disabled"
+        elif phoenix_reachable:
             phoenix_status = "online"
         elif phoenix_runtime.state in ("starting", "error"):
             phoenix_status = phoenix_runtime.state
-        elif telemetry.enabled:
-            phoenix_status = "offline"
         else:
-            phoenix_status = "disabled"
+            phoenix_status = "offline"
+
+        if phoenix_status == "online":
+            phoenix_url = await asyncio.to_thread(telemetry.get_trace_url)
+        else:
+            phoenix_url = telemetry.get_trace_url(resolve_remote=False)
 
         phoenix_payload: dict[str, Any] = {
             "provider": "arize-phoenix",
             "status": phoenix_status,
-            "url": telemetry.get_trace_url(),
+            "url": phoenix_url,
         }
         if phoenix_status == "error" and phoenix_runtime.last_error:
             phoenix_payload["detail"] = phoenix_runtime.last_error
+        elif phoenix_status == "offline" and telemetry.last_error:
+            phoenix_payload["detail"] = telemetry.last_error
 
         return {
             "status": "ok",

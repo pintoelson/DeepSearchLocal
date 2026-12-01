@@ -279,8 +279,8 @@ async def test_reflection_node_max_iterations_guardrail():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("iteration_count,max_iterations", [(1, 2), (0, 1)])
-async def test_reflection_node_skips_llm_when_next_iter_reaches_max_iterations(
+@pytest.mark.parametrize("iteration_count,max_iterations", [(0, 0), (1, 1), (2, 2)])
+async def test_reflection_node_skips_llm_when_current_iter_reaches_max_iterations(
     iteration_count: int,
     max_iterations: int,
 ):
@@ -301,6 +301,31 @@ async def test_reflection_node_skips_llm_when_next_iter_reaches_max_iterations(
     assert result["search_queries"] == []
     assert result["unresolved_gaps"] == ["Prior gap"]
     assert len(mock_llm.call_history) == 0
+
+
+@pytest.mark.asyncio
+async def test_reflection_node_runs_first_loop_when_max_iterations_is_one():
+    reflection_json = """{
+      "has_gaps": true,
+      "sections_to_revise": ["1. Section One"],
+      "unresolved_gaps": ["Missing benchmark data"],
+      "follow_up_queries": ["section one benchmark"]
+    }"""
+    mock_llm = MockAgentLLM(default_response=reflection_json)
+    state = ResearchState(
+        research_topic="Test Topic",
+        outline=["1. Section One"],
+        sections={"1. Section One": "Initial text."},
+        iteration_count=0,
+        max_iterations=1,
+    )
+
+    result = await reflection_node(state, llm=mock_llm)
+
+    assert len(mock_llm.call_history) == 1
+    assert result["iteration_count"] == 1
+    assert result["sections_to_revise"] == ["1. Section One"]
+    assert result["search_queries"] == ["section one benchmark"]
 
 
 def test_build_reflect_user_prompt_no_truncation():
@@ -541,3 +566,64 @@ async def test_synthesis_loop_reranker_threshold_uncovered_terms_and_revision_pr
     )
     assert len(mock_llm.call_history) == 1  # No extra LLM call on revision with 0 chunks
     assert rev_result["sections"]["1. Architectural Comparison of FlashAttention-3 and PagedAttention"] == sec1
+
+
+@pytest.mark.asyncio
+async def test_synthesis_loop_revision_merges_section_contexts():
+    chunk_iter0 = DocumentChunk(
+        chunk_id="iter0_c1",
+        source_url="https://example.com/0",
+        page_title="Iter 0",
+        heading_path="H1",
+        raw_content="Baseline architecture details.",
+        embedding_text="Baseline architecture details.",
+        token_count=6,
+        chunk_index=0,
+    )
+    chunk_iter1 = DocumentChunk(
+        chunk_id="iter1_c2",
+        source_url="https://example.com/1",
+        page_title="Iter 1",
+        heading_path="H2",
+        raw_content="Updated throughput benchmark.",
+        embedding_text="Updated throughput benchmark.",
+        token_count=6,
+        chunk_index=0,
+    )
+
+    mock_retriever = MagicMock()
+    mock_retriever.retrieve.return_value = [
+        ScoredChunk(chunk=chunk_iter1, hybrid_score=0.92, dense_score=0.9, sparse_score=0.9)
+    ]
+    mock_reranker = MagicMock()
+    mock_reranker.rerank.return_value = [
+        ScoredChunk(chunk=chunk_iter1, hybrid_score=0.92, dense_score=0.9, sparse_score=0.9, reranker_score=0.95)
+    ]
+    mock_llm = MockAgentLLM(
+        default_response="Baseline details [^iter0_c1] and updated throughput [^iter1_c2]."
+    )
+
+    state = ResearchState(
+        research_topic="Test Topic",
+        outline=["1. Architecture", "2. Unrevised"],
+        sections={"1. Architecture": "Baseline details [^iter0_c1].", "2. Unrevised": "Other [^other]."},
+        section_contexts={
+            "1. Architecture": [chunk_iter0.model_dump()],
+            "2. Unrevised": [{"chunk_id": "other", "raw_content": "Other content"}],
+        },
+        evidence_chunks=[chunk_iter0.model_dump()],
+        sections_to_revise=["1. Architecture"],
+        iteration_count=1,
+        max_iterations=2,
+    )
+
+    result = await synthesis_loop(
+        state,
+        llm=mock_llm,
+        retriever=mock_retriever,
+        reranker=mock_reranker,
+    )
+
+    arch_ids = [c["chunk_id"] for c in result["section_contexts"]["1. Architecture"]]
+    assert arch_ids == ["iter1_c2", "iter0_c1"]
+    assert [c["chunk_id"] for c in result["section_contexts"]["2. Unrevised"]] == ["other"]

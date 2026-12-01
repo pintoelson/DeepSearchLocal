@@ -281,7 +281,7 @@ sequenceDiagram
 | **Trace** | The complete recorded journey of one research session from user prompt to final report. | Generated in `api/routes/research.py`. |
 | **Span** | A single timed chapter within a trace (e.g. planner node, vector search, or LLM call). | Handled by `openinference` and `telemetry/spans.py`. |
 | **Arize Phoenix** | Lightweight AI observability engine running in Python on port 6006 with local SQLite storage. | Managed by `telemetry/manager.py`. |
-| **`phoenix.evals`** | Built-in evaluation framework using an LLM judge to grade hallucination and relevance. | Located in `eval/phoenix_evaluator.py`. |
+| **Ragas** | Standardized RAG & synthesis evaluation framework (replacing Phoenix Evals). | Located in `eval/ragas_evaluator.py`. |
 | **OpenInference** | The open industry standard for naming LLM attributes (prompts, completions, tokens) in OTel. | Implemented via `openinference-instrumentation-langchain`. |
 | **LLM-as-a-Judge** | Using a frontier model (e.g. GPT-4o-mini) to automatically grade report quality against sources. | Executed during Phase 6 benchmarking. |
 | **Fail-Open** | Designing telemetry so that if Phoenix is stopped, agent research continues at 100% speed. | Implemented in `TelemetryManager` exception handlers. |

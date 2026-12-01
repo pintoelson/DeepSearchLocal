@@ -13,7 +13,7 @@ from agent.prompts.synth_prompts import (
     build_synth_revision_user_prompt,
     build_synth_user_prompt,
 )
-from agent.state import ResearchState
+from agent.state import ResearchState, merge_section_contexts
 from mcp_server.tools.search import extract_relevance_terms
 from rag.hybrid_retriever import HybridRetriever
 from rag.models import ScoredChunk
@@ -181,6 +181,7 @@ async def synthesis_loop(
             sections_to_process = [f"Overview of {state.research_topic}"]
 
     updated_sections: dict[str, str] = dict(state.sections)
+    iter_section_contexts: dict[str, list[dict[str, Any]]] = {}
     all_used_chunks: list[dict[str, Any]] = []
 
     for idx, section_title in enumerate(sections_to_process, 1):
@@ -279,6 +280,7 @@ async def synthesis_loop(
             continue
 
         all_used_chunks.extend(evidence_chunk_dicts)
+        iter_section_contexts[section_title] = evidence_chunk_dicts
 
         if evidence_chunk_dicts:
             preview_payload = [
@@ -395,6 +397,7 @@ async def synthesis_loop(
 
     return {
         "sections": updated_sections,
+        "section_contexts": merge_section_contexts(state.section_contexts, iter_section_contexts),
         "sections_to_revise": [],
         "evidence_chunks": new_chunks_to_record,
     }
