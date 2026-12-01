@@ -28,5 +28,225 @@
       "Security and local vs remote tool isolation",
       "Ecosystem adoption and LangChain/LangGraph integration"
     ]
+  },
+  {
+    "id": "bench-04",
+    "topic": "QLoRA vs LoRA vs Full Fine-Tuning: Memory-Quality Tradeoffs on Consumer GPUs",
+    "category": "Machine Learning Systems",
+    "expected_key_aspects": [
+      "4-bit NormalFloat (NF4) and double quantization",
+      "Paged AdamW 8-bit optimizer memory savings",
+      "Downstream accuracy parity vs full-precision tuning"
+    ]
+  },
+  {
+    "id": "bench-05",
+    "topic": "Hybrid Search with Reciprocal Rank Fusion (RRF) vs Dense-Only Retrieval in RAG",
+    "category": "Information Retrieval",
+    "expected_key_aspects": [
+      "Dense semantic embeddings vs BM25 sparse lexical matching",
+      "Reciprocal Rank Fusion formula and k=60 smoothing",
+      "Recall and precision gains on exact-match technical queries"
+    ]
+  },
+  {
+    "id": "bench-06",
+    "topic": "KV-Cache Quantization and PagedAttention for Local and Server LLM Inference",
+    "category": "ML Inference Systems",
+    "expected_key_aspects": [
+      "KV-cache VRAM scaling with context length",
+      "PagedAttention virtual memory block paging",
+      "FP8 and INT4 KV-cache quantization accuracy impact"
+    ]
+  },
+  {
+    "id": "bench-07",
+    "topic": "NVIDIA RTX 3050 Laptop GPU (6GB VRAM) Architecture, Bandwidth, and Local AI Limits",
+    "category": "Hardware Architecture",
+    "expected_key_aspects": [
+      "GA107 Ampere SM, CUDA, and Tensor Core specifications",
+      "6 GB GDDR6 96-bit bus memory bandwidth limits",
+      "Quantized SLM tokens-per-second throughput bounds"
+    ]
+  },
+  {
+    "id": "bench-08",
+    "topic": "Cross-Encoder Rerankers vs Bi-Encoder Retrievers in Production RAG Pipelines",
+    "category": "Information Retrieval",
+    "expected_key_aspects": [
+      "Dual-tower bi-encoder O(1) vector lookup vs cross-encoder full self-attention",
+      "Two-stage retrieve-and-rerank latency budget",
+      "CPU ONNX Runtime deployment of bge-reranker-base"
+    ]
+  },
+  {
+    "id": "bench-09",
+    "topic": "Speculative Decoding Algorithms: Draft-Target Verification and Medusa Multi-Head",
+    "category": "ML Inference Systems",
+    "expected_key_aspects": [
+      "Lossless rejection sampling preserving target distribution",
+      "Draft model vs Medusa/EAGLE parallel verification heads",
+      "Speedup limits under high batch sizes vs single-user local inference"
+    ]
+  },
+  {
+    "id": "bench-10",
+    "topic": "GGUF Quantization Formats (Q4_K_M, Q5_K_M, IQ4_XS): Perplexity vs Speed in llama.cpp",
+    "category": "ML Inference Systems",
+    "expected_key_aspects": [
+      "K-quants super-block mixed precision structure",
+      "Importance-matrix (imatrix) quantization for IQ formats",
+      "Perplexity vs bits-per-weight Pareto frontier"
+    ]
+  },
+  {
+    "id": "bench-11",
+    "topic": "LangGraph Cyclic State Machines vs Linear Chains for Autonomous Research Agents",
+    "category": "Agentic AI",
+    "expected_key_aspects": [
+      "Pregel bulk synchronous parallel supersteps",
+      "Typed state schemas and channel reducers",
+      "Conditional edges for reflection and self-correction loops"
+    ]
+  },
+  {
+    "id": "bench-12",
+    "topic": "OpenTelemetry and OpenInference Standards for LLM Observability",
+    "category": "LLMOps & Observability",
+    "expected_key_aspects": [
+      "Semantic conventions for LLM, RETRIEVER, CHAIN, and TOOL spans",
+      "Distributed trace context propagation and latency attribution",
+      "Local SQLite backends like Arize Phoenix vs cloud SaaS tracing"
+    ]
+  },
+  {
+    "id": "bench-13",
+    "topic": "RAG Evaluation Frameworks: Ragas Triad Metrics vs Traditional NLP Metrics (BLEU/ROUGE)",
+    "category": "Evaluation & Benchmarking",
+    "expected_key_aspects": [
+      "N-gram overlap limitations on open-ended synthesis",
+      "Ragas Faithfulness, Answer Relevancy, Context Precision, and Context Recall",
+      "LLM-as-a-Judge claim decomposition and bias mitigation"
+    ]
+  },
+  {
+    "id": "bench-14",
+    "topic": "SSRF Attack Vectors and Defense-in-Depth for AI Web Scraping Agents",
+    "category": "Application Security",
+    "expected_key_aspects": [
+      "Cloud metadata endpoint (169.254.169.254) and localhost pivoting",
+      "DNS rebinding and HTTP redirect validation bypasses",
+      "IP CIDR allow/deny enforcement before and after resolution"
+    ]
+  },
+  {
+    "id": "bench-15",
+    "topic": "FlashAttention-2 and FlashAttention-3: IO-Aware Exact Attention Mechanics",
+    "category": "ML Systems & Kernels",
+    "expected_key_aspects": [
+      "SRAM tiling and HBM memory bandwidth reduction",
+      "Online softmax rescaling without materializing N x N matrix",
+      "Hopper TMA and WGMMA asynchronous overlap in FlashAttention-3"
+    ]
+  },
+  {
+    "id": "bench-16",
+    "topic": "WebAssembly (WASM) and MicroVM Sandboxing (Firecracker) for Untrusted AI Code Execution",
+    "category": "Systems & Security",
+    "expected_key_aspects": [
+      "Linear memory capability isolation in WASI vs KVM hardware virtualization",
+      "Cold-start latency and memory overhead per sandbox",
+      "Defense against speculative side channels and syscall escapes"
+    ]
+  },
+  {
+    "id": "bench-17",
+    "topic": "Mixture-of-Experts (MoE) Routing, Load Balancing, and Memory Bottlenecks",
+    "category": "Machine Learning Systems",
+    "expected_key_aspects": [
+      "Top-K sparse router gating and auxiliary load-balancing loss",
+      "Active FLOPs vs total parameter VRAM footprint",
+      "Expert parallelism and all-to-all communication overhead"
+    ]
+  },
+  {
+    "id": "bench-18",
+    "topic": "Vector Database Indexing Algorithms: HNSW vs IVF-PQ vs DiskANN",
+    "category": "Databases & Storage",
+    "expected_key_aspects": [
+      "Hierarchical Navigable Small World graph parameters (M, efConstruction, efSearch)",
+      "Product Quantization compression vs recall tradeoffs",
+      "SSD-backed Vamana graphs (DiskANN) for billion-scale RAM efficiency"
+    ]
+  },
+  {
+    "id": "bench-19",
+    "topic": "Direct Preference Optimization (DPO) vs GRPO vs PPO for Reasoning Model Alignment",
+    "category": "Machine Learning Alignment",
+    "expected_key_aspects": [
+      "Closed-form reward reparameterization in DPO without separate reward model",
+      "Group Relative Policy Optimization (GRPO) critic-free baseline estimation",
+      "Verifier-based RLVR for mathematical and tool-use correctness"
+    ]
+  },
+  {
+    "id": "bench-20",
+    "topic": "CRISPR Prime Editing vs Base Editing: Mechanisms, Efficiency, and Clinical Off-Targets",
+    "category": "Biotechnology",
+    "expected_key_aspects": [
+      "Cas9 nickase + reverse transcriptase (pegRNA) vs deaminase fusion",
+      "Supported edit spectrum (all 12 substitutions + indels vs transitions)",
+      "Bystander edits, pegRNA stability, and delivery bottlenecks"
+    ]
+  },
+  {
+    "id": "bench-21",
+    "topic": "Grid-Scale Long-Duration Energy Storage: Iron-Air vs Vanadium Flow vs Sodium-Ion",
+    "category": "Energy & Climate Tech",
+    "expected_key_aspects": [
+      "Multi-day (100-hour) discharge economics vs 4-hour peaking",
+      "Round-trip efficiency vs capital cost ($/kWh)",
+      "Supply chain reliance on lithium, cobalt, and vanadium"
+    ]
+  },
+  {
+    "id": "bench-22",
+    "topic": "RISC-V Vector Extension (RVV 1.0) vs ARM SVE2 for Edge AI Workloads",
+    "category": "Computer Architecture",
+    "expected_key_aspects": [
+      "Vector-length agnostic (VLA) programming and LMUL register grouping",
+      "Predication, scatter/gather, and int8/bf16 matrix extensions",
+      "Compiler auto-vectorization and edge silicon adoption"
+    ]
+  },
+  {
+    "id": "bench-23",
+    "topic": "Server-Sent Events (SSE) vs WebSockets vs WebTransport for Real-Time AI Streaming",
+    "category": "Web & Network Systems",
+    "expected_key_aspects": [
+      "Unidirectional HTTP streaming vs full-duplex TCP/QUIC connections",
+      "Proxy/load-balancer compatibility and automatic reconnection",
+      "Multi-channel event typing for token and agent state updates"
+    ]
+  },
+  {
+    "id": "bench-24",
+    "topic": "Synthetic Data Distillation & Verification Loops for Domain-Specific SLM Fine-Tuning",
+    "category": "Machine Learning Systems",
+    "expected_key_aspects": [
+      "Frontier teacher trajectory generation across tool, RAG, and reflection tasks",
+      "Rejection sampling and schema validation to prevent model collapse",
+      "Task mixture weighting and deduplication"
+    ]
+  },
+  {
+    "id": "bench-25",
+    "topic": "Post-Quantum Cryptography Migration: ML-KEM (Kyber) and ML-DSA (Dilithium) in TLS 1.3",
+    "category": "Applied Cryptography",
+    "expected_key_aspects": [
+      "Module-LWE lattice hardness and NIST FIPS 203 / 204 standards",
+      "Hybrid X25519MLKEM768 key exchange handshake size overhead",
+      "Signature size expansion and certificate chain latency impacts"
+    ]
   }
 ]

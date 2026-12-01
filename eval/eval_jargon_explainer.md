@@ -5,8 +5,8 @@ This document breaks down the fundamental concepts, evaluation metrics, judge sc
 ---
 
 > [!NOTE]
-> **Implementation Status: Phase 6 Placeholder (Full Agentic Harness)**  
-> While standalone single-turn task evaluation scripts (`eval/run_benchmark.py`, `eval/metrics.py`, `eval/llm_judge.py`) were created to evaluate the fine-tuned checkpoint on isolated synthetic prompts, the **full Phase 6 end-to-end agent harness evaluation** (evaluating multi-turn LangGraph cycles, live web scraping, and Ragas report faithfulness across 25 full topics) is scheduled for **Phase 6: Standardized Benchmarking & Validation** following Phase 4 agent completion. Unimplemented end-to-end components in this document are explicitly marked with `[PLACEHOLDER - Phase 6]`.
+> **Implementation Status: Implemented — Tasks Mode (`--mode tasks`) & Full Agent Ragas Mode (`--mode agent`)**  
+> Both the single-turn task evaluation suite (`eval/run_benchmark.py --mode tasks`) and the **full Section 4.x end-to-end LangGraph agent harness** (`eval/run_benchmark.py --mode agent`, powered by `eval/agent_harness.py` and native Ragas in `eval/ragas_evaluator.py`) are implemented. For a dedicated deep dive into Ragas metrics and adapters, see [ragas_jargon_explainer.md](file:///home/elson/Files/DeepSearchLocal/eval/ragas_jargon_explainer.md).
 
 ---
 
@@ -146,28 +146,28 @@ classDiagram
 
 ---
 
-## 6. Phase 6 Full Agent Benchmark Suite [PLACEHOLDER - Phase 6]
+## 6. Phase 6 Full Agent Benchmark Suite
 
-In the complete Phase 6 milestone (following Phase 4 agent orchestration), the evaluation harness moves beyond isolated prompts to benchmark the **entire cyclic LangGraph agent harness** across 25 diverse research topics (`eval/test_dataset.json`):
+In the Phase 6 milestone, the evaluation harness moves beyond isolated prompts to benchmark the **entire cyclic LangGraph agent harness** (`eval/agent_harness.py`) across 25 diverse research topics (`eval/test_dataset.json`):
 
 ```mermaid
 flowchart TD
     subgraph Benchmark_Targets [Comparative Agent Harness Evaluation]
         B1["Baseline 1: Base SLM (Zero-Shot Qwen 3B)\nRunning inside DeepSearch Agent Harness"]
-        B2["Baseline 2: Cloud 70B (Llama 3.3 70B / GPT-4o-mini)\nRunning inside DeepSearch Agent Harness"]
+        B2["Baseline 2: Cloud 70B / Frontier API\nRunning inside DeepSearch Agent Harness"]
         B3["Our System: Fine-Tuned 3B SLM (QLoRA)\nRunning inside DeepSearch Agent Harness"]
     end
     
     B1 & B2 & B3 --> AgentHarness["Identical Cyclic LangGraph Agent Harness\n(Planner -> Search -> Ingest -> Synth -> Reflect -> Compile)"]
-    AgentHarness --> PhoenixSuite["Phoenix Evals + Cloud LLM Judge"]
+    AgentHarness --> RagasSuite["Ragas Evaluation Engine + Deterministic Agent Metrics"]
 ```
 
-### Evaluated Agentic Metrics [PLACEHOLDER - Phase 6]:
-1. **Faithfulness (Hallucination Detection):**
+### Evaluated Agentic Metrics:
+1. **Ragas Faithfulness, Answer Relevancy, Context Precision, Context Recall & Entity Recall:**
    $$\text{Faithfulness} = \frac{|\text{Verifiable Claims in Generated Report}|}{|\text{Total Claims in Generated Report}|}$$
-   Measures whether claims in the compiled final report can be directly verified against the web chunks retrieved into the ephemeral Qdrant store.
+   Evaluated at both **section-level** (against each section's Top-4 reranked chunks) and **report-level** (against retrieved corpus and 25 gold `reference` answers).
 2. **Citation Precision:**
-   Measures the percentage of sequential citation pills (`[1]`, `[2]`) in the compiled text that accurately support the immediate preceding sentence.
+   Measures the percentage of sequential citation pills (`[1]`, `[2]`) and `[^chunk_id]` tags that map cleanly to retrieved source chunks.
 3. **Outline Coverage:**
    $$\text{Outline Coverage} = \frac{|\text{Outline Sub-Questions Answered}|}{|\text{Total Sub-Questions Planned}|}$$
 4. **Tool Execution Success Rate:**
@@ -177,18 +177,18 @@ flowchart TD
 
 ---
 
-## 7. Phase 6 Implementation Roadmap & Stubs Reference
+## 7. Phase 6 Module Reference
 
-The following components represent the current state and Phase 6 implementation roadmap:
-
-| Module Path | Current Status | Planned Phase 6 Implementation |
+| Module Path | Current Status | Responsibility |
 | :--- | :--- | :--- |
-| `eval/metrics.py` | Implemented (Tier 1 metrics) | Add Ragas faithfulness and multi-turn claim verification extractors. |
-| `eval/llm_judge.py` | Implemented (Multi-tier judge) | Add end-to-end report evaluation rubrics for full research dossiers. |
-| `eval/model_runner.py` | Implemented (Ollama, HF, Mock) | Wire runner directly into LangGraph agent node executors. |
-| `eval/phoenix_evaluator.py` | Implemented | Automated report evaluation using phoenix.evals. |
-| `eval/run_benchmark.py` | Implemented for single-turn tasks | **[PLACEHOLDER - Phase 6]** Add `--mode agent` to execute full LangGraph loops across 25 topics. |
-| `eval/test_dataset.json` | 25 Research prompts | Expand reference answers and gold-standard evaluation outlines. |
+| `eval/metrics.py` | Implemented | Tier 1 deterministic tool-calling, citation, query diversity, and gap reflection checks. |
+| `eval/llm_judge.py` | Implemented | Multi-tier pairwise judge (`RWTH-GPT` → `Gemini` → `OpenRouter` → `Mock`) for `--mode tasks`. |
+| `eval/model_runner.py` | Implemented | Ollama, HuggingFace/PEFT, and Mock runners for `--mode tasks`. |
+| `eval/ragas_adapters.py` | Implemented | Ragas Judge LLM factory + CPU `FastEmbedRagasEmbeddings` (`BAAI/bge-small-en-v1.5`). |
+| `eval/ragas_evaluator.py` | Implemented | Native Ragas evaluator (section-level & report-level RAG triad + reference metrics). |
+| `eval/agent_harness.py` | Implemented | End-to-end LangGraph runner capturing `section_contexts` and `final_report` for `--mode agent`. |
+| `eval/run_benchmark.py` | Implemented | Unified CLI runner supporting `--mode tasks` and `--mode agent`. |
+| `eval/test_dataset.json` | Implemented | 25 diverse research topics with `expected_key_aspects` and gold `reference` answers. |
 
 ---
 
@@ -200,7 +200,7 @@ The following components represent the current state and Phase 6 implementation 
 | **Faithfulness Score** | Ratio of statements in an answer that can be inferred directly from the context. | Core metric in Phase 6 ensuring reports do not contain hallucinated facts. |
 | **Citation Precision** | Percentage of citation markers that accurately support the immediate preceding claim. | Ensures `[1]` and `[^chunk_id]` tags point to true source evidence. |
 | **Outline Coverage** | Ratio of user outline questions successfully addressed in the final text. | Verifies the agent followed the research plan without omitting topics. |
-| **phoenix.evals** | Built-in evaluation framework for tracing, faithfulness, and hallucination audits. | Standardized evaluation framework for DeepSearch-Local. |
+| **Ragas** | Open-source evaluation framework for RAG triad, context precision/recall, and faithfulness. | Standardized report & section evaluation framework in `eval/ragas_evaluator.py`. |
 | **Multi-Tier Fallback** | Cascading architecture trying primary API, then secondary, then mock heuristics. | Guarantees evaluation benchmarks never crash due to API rate limits. |
 | **Gold Standard Dataset** | Hand-curated or frontier-distilled set of reference prompts and expected behaviors. | `eval/test_dataset.json` (25 complex research topics). |
 | **Orthogonal Decomposition**| Breaking a topic into non-overlapping, independent research perspectives. | Evaluation dimension verifying search queries cover distinct angles. |
