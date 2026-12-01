@@ -60,9 +60,11 @@ flowchart TD
 
     subgraph Evaluation_Plane [Standardized Agent Benchmark Suite]
         AgentHarness[Identical DeepSearch Agent Harness]
-        PhoenixEval[Phoenix Evals - Trace & Hallucination Judge]
+        RagasEval[Ragas Evaluation Engine - Cloud LLM Judge + CPU Embeddings]
+        DetEval[Deterministic Agent Metrics - Citations, Outline & Tool Syntax]
     end
-    AgentHarness --> PhoenixEval
+    AgentHarness --> RagasEval
+    AgentHarness --> DetEval
 ```
 
 ---
@@ -197,35 +199,40 @@ flowchart TD
 
 ### 4. Evaluation & Benchmarking Framework
 
-To validate the research hypothesis without confounding variables, the automated evaluation harness runs all candidate models through the **identical DeepSearch Agent harness** across 25 diverse research topics:
+To validate the research hypothesis without confounding variables, the automated evaluation harness runs all candidate models through the **identical DeepSearch Agent harness** across 25 diverse research topics (`eval/test_dataset.json`):
 
 | Evaluation Target | Model Configuration | Inference Location | Agent Harness |
 | :--- | :--- | :--- | :--- |
 | **Baseline 1** | Base SLM (Zero-Shot / Instruct) | Local (RTX 3050 - Ollama) | DeepSearch LangGraph Agent |
-| **Baseline 2** | Llama 3.3 70B / GPT-4o-mini | Cloud (via OpenRouter API) | DeepSearch LangGraph Agent |
+| **Baseline 2** | Llama 3.3 70B / Frontier Cloud | Cloud (via OpenRouter / RWTH-GPT API) | DeepSearch LangGraph Agent |
 | **Our System** | **Fine-Tuned 3B SLM (QLoRA)** | **Local (RTX 3050 - Ollama)** | **DeepSearch LangGraph Agent** |
 
-#### 4.1. Dual-Framework Evaluation Strategy (Phoenix Evals + Ragas)
+*(Note: Arize Phoenix in Section 3.6 remains dedicated solely to OpenTelemetry/OpenInference execution tracing and observability; all semantic RAG and report evaluation is standardized on **Ragas** combined with deterministic agent trajectory checks).*
 
-An external frontier judge model (`gpt-4o` or `claude-3-5-sonnet`) evaluates the output runs using a complementary dual-framework approach:
-* **Arize Phoenix Evals:** Evaluates live execution traces, multi-turn LangGraph agent trajectories, tool JSON syntax adherence, and inline citation validity directly linked to OpenInference telemetry.
-* **Ragas (Retrieval Augmented Generation Assessment):** Evaluates the RAG pipeline quality across the classic RAG triad (Generation, Retrieval, and Alignment) to quantify retrieval precision, context recall, and synthesis faithfulness.
+#### 4.1. Ragas-First Evaluation Strategy & Judge Configuration
+
+An external frontier judge model evaluates agent outputs using the **Ragas (Retrieval Augmented Generation Assessment)** framework paired with lightweight deterministic Python checks:
+* **Ragas Judge LLM:** Reuses the configured multi-tier cloud judge stack (`RWTH-GPT` OpenAI-compatible primary → `Gemini` fallback → `OpenRouter` fallback) via a custom Ragas LLM adapter.
+* **Ragas Embeddings:** Wraps the local CPU-offloaded `BAAI/bge-small-en-v1.5` (`FastEmbed` / ONNX Runtime) pipeline (`CPUEmbeddingPipeline`), requiring zero extra RAM and zero GPU VRAM.
+* **Dual-Granularity Assessment:**
+  1. **Section-Level Ragas:** Evaluates each drafted section against its exact Top-4 reranked Qdrant chunks from `synthesis_loop`, avoiding cross-section noise in `Context Precision` and `Faithfulness`.
+  2. **Report-Level Ragas:** Evaluates the compiled `final_report` against the deduplicated retrieved corpus and gold-standard `reference` answers in `eval/test_dataset.json`.
+* **Hybrid Ground-Truth Mode:** Reference-free Ragas metrics execute on any live or ad-hoc research topic, while reference-based Ragas metrics (`Context Recall`, `Context Entity Recall`, `Factual Correctness`) execute against the 25-topic benchmark dataset containing curated/distilled gold `reference` answers.
 
 #### 4.2. Evaluated Metrics Specification
 
-##### A. Phoenix Evals (Trace & Agent Trajectory Assessment)
-1. **Faithfulness (Hallucination Detection):** Ratio of claims in generated reports directly verifiable from retrieved source URLs (evaluated via `phoenix.evals.HALLUCINATION_PROMPT_TEMPLATE`).
-2. **Citation Precision:** Percentage of `[X]` citation markers that accurately support the immediate preceding sentence.
-3. **Outline Coverage & Answer Relevance:** Percentage of original research outline sub-questions answered in the final text (evaluated via `phoenix.evals.QA_PROMPT_TEMPLATE`).
-4. **Tool Execution Success Rate:** Percentage of generated tool calls with 100% valid JSON syntax on first pass.
-5. **Inference Latency & Total Compute Cost:** Comparison of end-to-end wall-clock time and cost per research report.
+##### A. Ragas Metrics (Semantic RAG & Synthesis Quality)
+1. **Faithfulness ($F \in [0, 1]$):** Decomposes generated section drafts and the final report into atomic factual claims and verifies each claim against the retrieved Qdrant context passages (detecting hallucinations).
+2. **Response Relevancy / Answer Relevance:** Measures how directly the synthesized report addresses the research prompt via reverse-question cosine similarity using CPU `bge-small-en-v1.5` embeddings, penalizing off-topic or evasive output.
+3. **Context Precision (Reference-Free & Reference-Based):** Measures whether truly relevant chunks retrieved from Qdrant and `bge-reranker-base` are ranked at the top of the Top-4 evidence window rather than buried beneath noise.
+4. **Context Recall (Reference-Based):** Measures the proportion of claims in the gold `reference` answer attributable to the retrieved Qdrant passages, auditing search and ingestion completeness across reflection loops.
+5. **Context Entity Recall & Aspect Critique:** Audits retention of specialized domain entities (e.g., hardware specs, chemical formulas, benchmark numbers) and domain-specific quality criteria across iterative retrieval and reflection cycles.
 
-##### B. Ragas Metrics (RAG Engine & Synthesis Quality)
-1. **Faithfulness:** Quantifies factual consistency of generated section summaries and final report against the retrieved context passages ($F \in [0, 1]$).
-2. **Answer Relevance:** Evaluates how directly the synthesized report addresses the research prompt, penalizing redundant or evasive answers.
-3. **Context Precision:** Measures whether all ground-truth relevant chunks in the retrieved context are ranked higher by the Qdrant hybrid search and CPU cross-encoder reranker.
-4. **Context Recall:** Measures the extent to which retrieved passages captured all necessary information required to formulate comprehensive research sections.
-5. **Context Entities Recall / Aspect Critique:** Audits the retention of specialized domain entities, figures, and technical constraints through iterative retrieval and reflection cycles.
+##### B. Deterministic Agent Trajectory & Systems Metrics
+1. **Citation Precision & Chunk Coverage:** Deterministic verification that inline `[^chunk_id]` tags and compiled `[X]` references resolve cleanly to retrieved evidence chunks without orphan or fabricated citations.
+2. **Outline Coverage:** Percentage of planned outline sub-topics substantively addressed in the compiled final report.
+3. **Tool Execution Success Rate:** Percentage of generated tool calls (`web_search`, `fetch_page_markdown`) conforming 100% to valid JSON schema on the first pass.
+4. **Inference Latency & Total Compute Cost:** End-to-end wall-clock runtime, token throughput ($\text{tok/s}$), and total API compute cost per research report (\$0.00 for local SLM).
 
 ---
 
@@ -273,10 +280,12 @@ deepsearch-local/
 │   └── llm_client.py               # Standardized Ollama / OpenAI-compatible client
 │
 ├── eval/                           # Benchmark & Validation Suite
-│   ├── run_benchmark.py            # Automated test runner across models on identical agent harness
-│   ├── test_dataset.json           # 25 complex research benchmark prompts
-│   ├── phoenix_evaluator.py        # Phoenix Evals with Cloud LLM Judge (trace & hallucination)
-│   └── ragas_evaluator.py          # Ragas RAG Triad & Context Metrics Evaluator
+│   ├── run_benchmark.py            # Automated test runner across single-turn tasks & full agent harness
+│   ├── agent_harness.py            # End-to-end LangGraph agent runner capturing per-section & report contexts
+│   ├── test_dataset.json           # 25 complex research benchmark prompts with gold reference answers
+│   ├── ragas_adapters.py           # Ragas LLM judge (RWTH-GPT/Gemini/OpenRouter) & CPU FastEmbed adapters
+│   ├── ragas_evaluator.py          # Native Ragas evaluator (section-level & report-level RAG triad metrics)
+│   └── ragas_jargon_explainer.md   # Deep-dive technical & jargon guide for Ragas evaluation
 │
 └── web/                            # Next.js Frontend Dashboard
     ├── package.json
@@ -308,6 +317,6 @@ deepsearch-local/
   * Implement multi-channel SSE streaming (`token`, `agent_status`, `citation_map`) in FastAPI.
   * Build Next.js interface with real-time markdown, live graph drawer, and popover citations.
 * **Phase 6: Standardized Benchmarking & Validation**
-  * Execute dual benchmark suite (Phoenix Evals + Ragas) comparing Base SLM vs. Cloud 70B vs. Fine-Tuned 3B SLM inside the identical agent harness.
-  * Evaluate faithfulness, citation precision, tool syntax validity, Ragas context precision/recall, answer relevance, latency, and cost with a cloud LLM judge.
+  * Execute the Ragas-based agent benchmark suite (`eval/run_benchmark.py --mode agent`) comparing Base SLM vs. Cloud 70B vs. Fine-Tuned 3B SLM inside the identical LangGraph agent harness across 25 topics.
+  * Evaluate section-level and report-level Ragas metrics (faithfulness, response relevancy, context precision, context recall, context entity recall, aspect critique) alongside deterministic citation precision, outline coverage, tool syntax validity, latency, and cost.
   * Document findings, generate comparative radar charts/metrics tables, and publish benchmark report in README.
