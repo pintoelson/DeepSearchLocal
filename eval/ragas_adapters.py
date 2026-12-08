@@ -68,7 +68,7 @@ def resolve_judge_configs(
                 model=(
                     preferred_model
                     if preferred_provider == "rwth-gpt" and preferred_model
-                    else os.getenv("RAGAS_RWTH_MODEL", "mistralai-mistral-small-4-119b")
+                    else os.getenv("RAGAS_RWTH_MODEL", "qwen3.8-27b")
                 ),
                 base_url=(os.getenv("RWTH_GPT_BASE_URL") or DEFAULT_RWTH_BASE_URL).rstrip("/"),
                 api_key=rwth_key,
@@ -132,19 +132,33 @@ def resolve_judge_configs(
 
 def build_ragas_llm(
     config: JudgeConfig,
-    timeout: float = 90.0,
-    max_tokens: int = 8192,
+    timeout: float | None = None,
+    max_tokens: int | None = None,
 ) -> InstructorBaseRagasLLM:
     """Instantiate a Ragas InstructorBaseRagasLLM backed by AsyncOpenAI."""
+    resolved_timeout = (
+        timeout
+        if timeout is not None
+        else float(os.getenv("RAGAS_JUDGE_TIMEOUT", "240.0"))
+    )
+    env_max_tokens = os.getenv("RAGAS_JUDGE_MAX_TOKENS")
+    if max_tokens is not None:
+        resolved_max_tokens = max_tokens
+    elif env_max_tokens:
+        resolved_max_tokens = int(env_max_tokens)
+    elif config.provider == "openrouter":
+        resolved_max_tokens = 2048
+    else:
+        resolved_max_tokens = 8192
     client = AsyncOpenAI(
         api_key=config.api_key,
         base_url=config.base_url,
-        timeout=timeout,
+        timeout=resolved_timeout,
         max_retries=2,
     )
     extra_kwargs: dict[str, Any] = {
         "temperature": 0.0,
-        "max_tokens": max_tokens,
+        "max_tokens": resolved_max_tokens,
     }
     # Gemini 2.5 Flash consumes output budget on thinking tokens unless reasoning_effort is set
     if config.provider == "gemini" and "2.5" in config.model:

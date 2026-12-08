@@ -14,7 +14,7 @@ from dotenv import load_dotenv
 
 from agent.graph import build_research_graph
 from agent.llm import AgentLLM, BaseAgentLLM, MockAgentLLM
-from agent.state import ResearchState
+from agent.state import ResearchState, merge_section_contexts, merge_url_sets
 from eval.metrics import CITATION_REGEX
 from mcp_server.tools.models import SearchResult
 from rag.chunking import RecursiveMarkdownChunker
@@ -194,6 +194,49 @@ def _build_section_records(
     return records
 
 
+def _apply_state_update(state_mirror: dict[str, Any], node_update: dict[str, Any]) -> None:
+    """Apply a single LangGraph node update into a local ResearchState mirror."""
+    for key, val in node_update.items():
+        if key in {"search_queries", "executed_queries", "evidence_chunks"}:
+            existing = list(state_mirror.get(key) or [])
+            state_mirror[key] = existing + list(val or [])
+        elif key == "scraped_urls":
+            existing_urls = set(state_mirror.get(key) or set())
+            state_mirror[key] = merge_url_sets(existing_urls, set(val or set()))
+        elif key == "section_contexts":
+            existing_ctx = dict(state_mirror.get(key) or {})
+            state_mirror[key] = merge_section_contexts(existing_ctx, dict(val or {}))
+        else:
+            state_mirror[key] = val
+
+
+def _build_iteration_snapshot(
+    iteration: int,
+    state_mirror: dict[str, Any],
+    wall_clock_seconds: float,
+) -> dict[str, Any]:
+    """Capture Ragas-ready section records and deterministic metrics inputs at one iteration."""
+    evidence_chunks = list(state_mirror.get("evidence_chunks") or [])
+    sections = dict(state_mirror.get("sections") or {})
+    section_contexts = dict(state_mirror.get("section_contexts") or {})
+    return {
+        "iteration": iteration,
+        "wall_clock_seconds": round(wall_clock_seconds, 2),
+        "sections": sections,
+        "draft_report": "\n\n".join(sections.values()),
+        "evidence_chunks": evidence_chunks,
+        "retrieved_contexts": _extract_retrieved_context_texts(evidence_chunks),
+        "section_records": _build_section_records(sections, section_contexts, evidence_chunks),
+        "unique_citations": len(
+            {
+                tag.strip()
+                for draft in sections.values()
+                for tag in CITATION_REGEX.findall(draft)
+            }
+        ),
+    }
+
+
 class DeepSearchAgentHarness:
     """Runs candidate models through the identical LangGraph DeepSearch agent pipeline."""
 
@@ -222,10 +265,47 @@ class DeepSearchAgentHarness:
             self._chunker = RecursiveMarkdownChunker(max_tokens=512, overlap_tokens=64)
         return self._vector_store, self._retriever, self._reranker, self._chunker
 
+    async def _execute_graph(
+        self,
+        graph: Any,
+        initial_state: ResearchState,
+        checkpoint_iterations: tuple[int, ...] | None,
+        start_time: float,
+    ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        """Run graph via ainvoke or stream updates to snapshot intermediate synthesis iterations."""
+        if not checkpoint_iterations:
+            return await graph.ainvoke(initial_state), []
+
+        target_iters = set(checkpoint_iterations)
+        state_mirror: dict[str, Any] = initial_state.model_dump()
+        snapshots: list[dict[str, Any]] = []
+        captured_iters: set[int] = set()
+
+        async for event in graph.astream(initial_state, stream_mode="updates"):
+            if not isinstance(event, dict):
+                continue
+            for node_name, node_update in event.items():
+                if isinstance(node_update, dict):
+                    _apply_state_update(state_mirror, node_update)
+                if node_name == "synthesis":
+                    current_iter = int(state_mirror.get("iteration_count", 0))
+                    if current_iter in target_iters and current_iter not in captured_iters:
+                        captured_iters.add(current_iter)
+                        snapshots.append(
+                            _build_iteration_snapshot(
+                                iteration=current_iter,
+                                state_mirror=state_mirror,
+                                wall_clock_seconds=time.perf_counter() - start_time,
+                            )
+                        )
+
+        return state_mirror, snapshots
+
     async def run_topic(
         self,
         target: AgentTargetConfig,
         topic_item: dict[str, Any],
+        checkpoint_iterations: tuple[int, ...] | None = None,
     ) -> dict[str, Any]:
         """Execute the full LangGraph pipeline for one dataset topic and capture Ragas inputs."""
         topic = str(topic_item["topic"])
@@ -238,7 +318,9 @@ class DeepSearchAgentHarness:
 
         start = time.perf_counter()
         if target.provider == "mock":
-            final_state = await self._run_mock_graph(llm, initial_state, topic_item)
+            final_state, snapshots = await self._run_mock_graph(
+                llm, initial_state, topic_item, checkpoint_iterations=checkpoint_iterations, start_time=start
+            )
         else:
             store, retriever, reranker, chunker = self._ensure_rag_components()
             graph = build_research_graph(
@@ -248,7 +330,9 @@ class DeepSearchAgentHarness:
                 reranker=reranker,
                 chunker=chunker,
             )
-            final_state = await graph.ainvoke(initial_state)
+            final_state, snapshots = await self._execute_graph(
+                graph, initial_state, checkpoint_iterations=checkpoint_iterations, start_time=start
+            )
 
         wall_clock = round(time.perf_counter() - start, 2)
 
@@ -285,6 +369,7 @@ class DeepSearchAgentHarness:
             "evidence_chunks": evidence_chunks,
             "retrieved_contexts": retrieved_contexts,
             "section_records": section_records,
+            "iteration_snapshots": snapshots,
             "final_report": final_report,
             "reference": topic_item.get("reference"),
             "expected_key_aspects": topic_item.get("expected_key_aspects", []),
@@ -295,7 +380,9 @@ class DeepSearchAgentHarness:
         llm: BaseAgentLLM,
         initial_state: ResearchState,
         topic_item: dict[str, Any],
-    ) -> dict[str, Any]:
+        checkpoint_iterations: tuple[int, ...] | None = None,
+        start_time: float | None = None,
+    ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         """Run real LangGraph state machine with deterministic offline RAG/search mocks."""
         aspect_text = "; ".join(topic_item.get("expected_key_aspects", [])) or topic_item["topic"]
         ref_excerpt = str(topic_item.get("reference") or aspect_text)[:400]
@@ -344,4 +431,9 @@ class DeepSearchAgentHarness:
                 )
             ]
             mock_scrape.return_value = f"# {topic_item['topic']}\n\n{ref_excerpt}"
-            return await graph.ainvoke(initial_state)
+            return await self._execute_graph(
+                graph,
+                initial_state,
+                checkpoint_iterations=checkpoint_iterations,
+                start_time=start_time or time.perf_counter(),
+            )

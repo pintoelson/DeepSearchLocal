@@ -1,4 +1,4 @@
-"""Native Ragas evaluation harness for DeepSearch-Local (Section-level + Report-level)."""
+"""Native Ragas evaluation harness for DeepSearch-Local (section-level Ragas + deterministic report checks)."""
 
 from __future__ import annotations
 
@@ -8,13 +8,10 @@ import math
 import re
 from typing import Any
 
+from pydantic import BaseModel
 from ragas.metrics.collections import (
     AnswerRelevancy,
-    ContextEntityRecall,
     ContextPrecisionWithoutReference,
-    ContextRecall,
-    DomainSpecificRubrics,
-    FactualCorrectness,
     Faithfulness,
 )
 
@@ -65,13 +62,15 @@ def _compute_composite_score(
     relevancy: float | None,
     ctx_prec: float | None,
     citation_precision: float | None,
+    citation_diversity: float | None = None,
 ) -> float:
     """Compute weighted reference-free composite score, renormalizing over available metrics."""
     weighted_terms = [
-        (faith, 0.40),
+        (faith, 0.35),
         (relevancy, 0.25),
-        (ctx_prec, 0.20),
-        (citation_precision, 0.15),
+        (ctx_prec, 0.15),
+        (citation_precision, 0.10),
+        (citation_diversity, 0.15),
     ]
     available = [(val, weight) for val, weight in weighted_terms if val is not None]
     if not available:
@@ -80,35 +79,12 @@ def _compute_composite_score(
     return round(sum(val * weight for val, weight in available) / total_weight, 4)
 
 
-def _compute_outline_coverage(report: str, expected_outline_topics: list[str] | None) -> float:
-    """Measure fraction of expected outline/aspect keywords or phrases covered in report."""
-    if not expected_outline_topics:
-        return 1.0
-    lower_report = report.lower()
-    matched = 0
-    for topic in expected_outline_topics:
-        phrase = topic.lower().strip()
-        if not phrase:
-            continue
-        if phrase in lower_report:
-            matched += 1
-            continue
-        # Fallback: check distinctive 4+ char keywords overlap (>= 50% of words)
-        tokens = [w for w in re.findall(r"\b\w{4,}\b", phrase)]
-        if tokens:
-            hits = sum(1 for tok in tokens if tok in lower_report)
-            if hits / len(tokens) >= 0.5:
-                matched += 1
-    return round(matched / len(expected_outline_topics), 4)
-
-
 def _compute_deterministic_metrics(
     report: str,
     ground_truth_sources: list[dict[str, Any]] | None,
-    expected_outline_topics: list[str] | None,
     citation_map: dict[str, dict[str, str]] | None = None,
 ) -> dict[str, Any]:
-    """Compute deterministic citation precision, chunk coverage, density, and outline coverage."""
+    """Compute deterministic citation precision, chunk coverage, density, and citation diversity."""
     chunk_ids: list[str] = []
     for src in ground_truth_sources or []:
         cid = src.get("chunk_id") or src.get("id")
@@ -120,14 +96,21 @@ def _compute_deterministic_metrics(
     citation_precision = synth_metrics["citation_precision"]
     chunk_coverage = synth_metrics["chunk_coverage"]
     citation_density = synth_metrics["citation_density"]
+    unique_citations = len(set(synth_metrics.get("valid_citations", [])))
+    unmatched_citations = len(synth_metrics.get("hallucinated_citations", []))
 
     # If the report is already compiled with [1], [2] markers and citation_map is provided,
-    # compute compiled citation precision against citation_map / retrieved chunk IDs.
-    if synth_metrics["citation_count"] == 0 and citation_map:
+    # score compiled [N] markers alongside any untouched [^tag] markers left by the compiler.
+    if citation_map:
         compiled_nums = COMPILED_CITATION_REGEX.findall(report)
-        if compiled_nums:
+        remaining_draft_tags = synth_metrics["citation_count"]
+        total_refs = len(compiled_nums) + remaining_draft_tags
+        if total_refs > 0:
             valid_nums = [n for n in compiled_nums if n in citation_map]
-            citation_precision = round(len(valid_nums) / len(compiled_nums), 4)
+            invalid_nums = [n for n in compiled_nums if n not in citation_map]
+            unique_citations = len(set(valid_nums))
+            unmatched_citations = len(invalid_nums) + remaining_draft_tags
+            citation_precision = round(len(valid_nums) / total_refs, 4)
             cited_cids = {
                 str(citation_map[n].get("chunk_id", ""))
                 for n in valid_nums
@@ -138,14 +121,16 @@ def _compute_deterministic_metrics(
             else:
                 chunk_coverage = round(len(set(valid_nums)) / max(len(citation_map), 1), 4)
             word_count = max(len(report.split()), 1)
-            citation_density = round((len(compiled_nums) / word_count) * 100.0, 2)
+            citation_density = round((total_refs / word_count) * 100.0, 2)
 
-    outline_cov = _compute_outline_coverage(report, expected_outline_topics)
+    citation_diversity = round(min(unique_citations / 5.0, 1.0), 4)
     return {
         "citation_precision": citation_precision,
         "chunk_coverage": chunk_coverage,
         "citation_density": citation_density,
-        "outline_coverage": outline_cov,
+        "unique_citations": unique_citations,
+        "unmatched_citations": unmatched_citations,
+        "citation_diversity": citation_diversity,
     }
 
 
@@ -176,10 +161,12 @@ class RagasEvaluator:
         force_mock: bool = False,
         embeddings: FastEmbedRagasEmbeddings | None = None,
         judge_llm: Any = None,
+        allow_fallback: bool = False,
     ) -> None:
         self.force_mock = force_mock
         self.judge_provider = judge_provider
         self.judge_model = judge_model
+        self.allow_fallback = allow_fallback
         self._embeddings = embeddings
         self._judge_configs: list[JudgeConfig] = (
             [] if force_mock else resolve_judge_configs(judge_provider, judge_model)
@@ -214,8 +201,8 @@ class RagasEvaluator:
         return self._judge_llm
 
     def _rotate_fallback_judge(self) -> bool:
-        """Advance to the next configured judge provider if the primary fails."""
-        if len(self._judge_configs) <= 1:
+        """Advance to the next configured judge provider if fallback is enabled."""
+        if not self.allow_fallback or len(self._judge_configs) <= 1:
             return False
         self._judge_configs.pop(0)
         self._active_judge_config = self._judge_configs[0]
@@ -223,11 +210,40 @@ class RagasEvaluator:
         logger.warning("Rotated Ragas judge fallback to '%s'", self._active_judge_config.label)
         return True
 
+    async def apreflight_judge(self) -> str:
+        """Verify the active Ragas Judge LLM responds to structured output."""
+        if self.force_mock:
+            return self.judge_label
+
+        class _JudgePing(BaseModel):
+            ok: bool
+
+        while True:
+            llm = self._get_llm()
+            if llm is None:
+                raise RuntimeError("No Ragas Judge LLM configured.")
+            try:
+                await llm.agenerate('Return {"ok": true}', _JudgePing)
+                logger.info("Ragas judge preflight passed: %s", self.judge_label)
+                return self.judge_label
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Ragas judge preflight failed on %s: %s", self.judge_label, exc)
+                if not self._rotate_fallback_judge():
+                    raise RuntimeError(
+                        f"Ragas judge preflight failed on {self.judge_label}: {exc}"
+                    ) from exc
+
     @staticmethod
     def _is_rate_limit_error(exc: Exception) -> bool:
         """Return True if exception indicates transient rate limiting (HTTP 429)."""
         msg = str(exc).lower()
         return "429" in msg or "rate limit" in msg or "ratelimit" in msg or "too many requests" in msg
+
+    @staticmethod
+    def _is_timeout_error(exc: Exception) -> bool:
+        """Return True if exception indicates a transient request timeout."""
+        msg = str(exc).lower()
+        return "timed out" in msg or "timeout" in msg
 
     @staticmethod
     def _is_provider_level_error(exc: Exception) -> bool:
@@ -243,15 +259,15 @@ class RagasEvaluator:
             "api key",
             "credits",
             "connection",
-            "timed out",
-            "timeout",
             "service unavailable",
         )
         return any(tok in msg for tok in indicators)
 
     async def _score_metric_safe(self, metric_name: str, coro_factory: Any) -> tuple[float | None, str | None]:
-        """Run a Ragas metric coroutine safely with backoff on 429 and fallback on auth/billing failures."""
+        """Run a Ragas metric coroutine with 429/timeout backoff; fail loudly on provider errors when fallback is disabled."""
         rate_limit_retries = 0
+        timeout_retries = 0
+        backoff_schedule = (15.0, 30.0, 60.0, 120.0)
         while True:
             try:
                 res = await coro_factory()
@@ -261,18 +277,50 @@ class RagasEvaluator:
             except Exception as exc:  # noqa: BLE001
                 logger.warning("Ragas metric '%s' failed on %s: %s", metric_name, self.judge_label, exc)
                 if self._is_rate_limit_error(exc):
-                    if rate_limit_retries < 2:
-                        delay = 10.0 * (rate_limit_retries + 1)
+                    if rate_limit_retries < len(backoff_schedule):
+                        delay = backoff_schedule[rate_limit_retries]
                         rate_limit_retries += 1
-                        logger.info("Rate-limited on %s; sleeping %.1fs before retry %d/2...", self.judge_label, delay, rate_limit_retries)
+                        logger.info(
+                            "Rate-limited on %s; sleeping %.1fs before retry %d/%d...",
+                            self.judge_label,
+                            delay,
+                            rate_limit_retries,
+                            len(backoff_schedule),
+                        )
                         await asyncio.sleep(delay)
                         continue
                     if self._rotate_fallback_judge():
                         rate_limit_retries = 0
                         continue
-                elif self._is_provider_level_error(exc) and self._rotate_fallback_judge():
-                    rate_limit_retries = 0
-                    continue
+                    if not self.allow_fallback:
+                        raise RuntimeError(
+                            f"Ragas metric '{metric_name}' exhausted rate-limit retries on {self.judge_label}: {exc}"
+                        ) from exc
+                elif self._is_timeout_error(exc):
+                    if timeout_retries < 2:
+                        timeout_retries += 1
+                        logger.info(
+                            "Timeout on %s; retrying %d/2 after 5s...",
+                            self.judge_label,
+                            timeout_retries,
+                        )
+                        await asyncio.sleep(5.0)
+                        continue
+                    if self._rotate_fallback_judge():
+                        timeout_retries = 0
+                        continue
+                    if not self.allow_fallback:
+                        raise RuntimeError(
+                            f"Ragas metric '{metric_name}' timed out after retries on {self.judge_label}: {exc}"
+                        ) from exc
+                elif self._is_provider_level_error(exc):
+                    if self._rotate_fallback_judge():
+                        rate_limit_retries = 0
+                        continue
+                    if not self.allow_fallback:
+                        raise RuntimeError(
+                            f"Ragas judge error for '{metric_name}' on {self.judge_label}: {exc}"
+                        ) from exc
                 return None, f"Error: {exc}"
 
     async def aevaluate_section_samples(
@@ -368,11 +416,10 @@ class RagasEvaluator:
         section_records: list[dict[str, Any]] | None = None,
         run_ragas: bool = True,
     ) -> dict[str, Any]:
-        """Run full Ragas (report-level + optional section-level) and deterministic agent metrics."""
+        """Run section-level Ragas (live mode) or deterministic proxy checks (--no-ragas/mock) plus citation metrics."""
         det = _compute_deterministic_metrics(
             report=report,
             ground_truth_sources=ground_truth_sources,
-            expected_outline_topics=expected_outline_topics,
             citation_map=citation_map,
         )
 
@@ -409,107 +456,37 @@ class RagasEvaluator:
                 ragas_metrics["context_entity_recall"] = det["chunk_coverage"]
             if section_records:
                 section_eval = await self.aevaluate_section_samples(topic, section_records)
-        elif llm is not None and report.strip():
-            embeddings = self._get_embeddings()
-            trimmed_report = report.strip()[:12000]
+        elif llm is not None and section_records:
+            # Section-level Ragas only (avoids unfair 6-chunk truncation across multi-section reports)
+            section_eval = await self.aevaluate_section_samples(topic, section_records)
 
-            # 1. Reference-free Ragas metrics
-            if contexts:
-                ragas_metrics["faithfulness"], _ = await self._score_metric_safe(
-                    "faithfulness",
-                    lambda: Faithfulness(llm=self._get_llm()).ascore(
-                        user_input=topic,
-                        response=trimmed_report,
-                        retrieved_contexts=contexts,
-                    ),
-                )
-                ragas_metrics["context_precision"], _ = await self._score_metric_safe(
-                    "context_precision",
-                    lambda: ContextPrecisionWithoutReference(llm=self._get_llm()).ascore(
-                        user_input=topic,
-                        response=trimmed_report,
-                        retrieved_contexts=contexts,
-                    ),
-                )
-
-            ragas_metrics["answer_relevancy"], _ = await self._score_metric_safe(
-                "answer_relevancy",
-                lambda: AnswerRelevancy(
-                    llm=self._get_llm(),
-                    embeddings=embeddings,
-                    strictness=3,
-                ).ascore(user_input=topic, response=trimmed_report),
-            )
-
-            rubric_raw, rubric_reason = await self._score_metric_safe(
-                "domain_specific_rubrics",
-                lambda: DomainSpecificRubrics(
-                    llm=self._get_llm(),
-                    rubrics=RESEARCH_RIGOR_RUBRICS,
-                    with_reference=bool(reference),
-                ).ascore(
-                    user_input=topic,
-                    response=trimmed_report,
-                    retrieved_contexts=contexts or None,
-                    reference=reference,
-                ),
-            )
-            ragas_metrics["aspect_critique_raw"] = rubric_raw
-            ragas_metrics["aspect_critique_reason"] = rubric_reason
-            if rubric_raw is not None:
-                # Normalize 1..5 rubric score into [0, 1]
-                ragas_metrics["aspect_critique_score"] = round(
-                    max(0.0, min(1.0, (rubric_raw - 1.0) / 4.0)), 4
-                )
-
-            # 2. Reference-based Ragas metrics when gold reference is present
-            if reference and reference.strip():
-                ref_text = reference.strip()
-                if contexts:
-                    ragas_metrics["context_recall"], _ = await self._score_metric_safe(
-                        "context_recall",
-                        lambda: ContextRecall(llm=self._get_llm()).ascore(
-                            user_input=topic,
-                            retrieved_contexts=contexts,
-                            reference=ref_text,
-                        ),
-                    )
-                    ragas_metrics["context_entity_recall"], _ = await self._score_metric_safe(
-                        "context_entity_recall",
-                        lambda: ContextEntityRecall(llm=self._get_llm()).ascore(
-                            reference=ref_text,
-                            retrieved_contexts=contexts,
-                        ),
-                    )
-                ragas_metrics["factual_correctness"], _ = await self._score_metric_safe(
-                    "factual_correctness",
-                    lambda: FactualCorrectness(llm=self._get_llm()).ascore(
-                        response=trimmed_report,
-                        reference=ref_text,
-                    ),
-                )
-
-            # 3. Section-level Ragas evaluation
-            if section_records:
-                section_eval = await self.aevaluate_section_samples(topic, section_records)
-
-        # Compute transparent reference-free composite score across available components
+        # Compute transparent reference-free composite score from section-level Ragas + citation precision
+        sec_avgs = section_eval.get("averages", {})
         faith = (
-            ragas_metrics["faithfulness"]
-            if ragas_metrics["faithfulness"] is not None
-            else det["citation_precision"]
+            sec_avgs.get("section_faithfulness")
+            if sec_avgs.get("section_faithfulness") is not None
+            else (
+                ragas_metrics["faithfulness"]
+                if ragas_metrics["faithfulness"] is not None
+                else det["citation_precision"]
+            )
         )
-        relevancy = ragas_metrics["answer_relevancy"]
+        relevancy = sec_avgs.get("section_answer_relevancy")
         ctx_prec = (
-            ragas_metrics["context_precision"]
-            if ragas_metrics["context_precision"] is not None
-            else det["chunk_coverage"]
+            sec_avgs.get("section_context_precision")
+            if sec_avgs.get("section_context_precision") is not None
+            else (
+                ragas_metrics["context_precision"]
+                if ragas_metrics["context_precision"] is not None
+                else det["chunk_coverage"]
+            )
         )
         composite = _compute_composite_score(
             faith=faith,
             relevancy=relevancy,
             ctx_prec=ctx_prec,
             citation_precision=det["citation_precision"],
+            citation_diversity=det["citation_diversity"],
         )
 
         return {

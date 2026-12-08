@@ -4,9 +4,9 @@ Supports two evaluation modes:
 1. `--mode tasks` (default): Single-turn capability benchmark comparing Base vs Fine-Tuned SLM
    across Tool Calling, Grounded Synthesis, Query Decomposition, and Gap Reflection.
 2. `--mode agent`: Full Section 4.x end-to-end LangGraph agent harness benchmark using
-   native Ragas metrics (Faithfulness, Answer Relevancy, Context Precision, Context Recall,
-   Context Entity Recall, Factual Correctness, Domain Rubrics) alongside deterministic
-   citation precision, outline coverage, latency, and cost metrics.
+   section-level native Ragas metrics (Faithfulness, Answer Relevancy, Context Precision
+   without reference) alongside deterministic citation precision, unique citations,
+   citation diversity, latency, and cost metrics.
 """
 
 from __future__ import annotations
@@ -435,7 +435,8 @@ def aggregate_agent_results(runs: list[dict[str, Any]]) -> dict[str, Any]:
         "factual_correctness",
         "aspect_critique_score",
         "citation_precision",
-        "outline_coverage",
+        "unmatched_citations",
+        "citation_diversity",
         "chunk_coverage",
         "composite_score",
     ]
@@ -460,7 +461,50 @@ def aggregate_agent_results(runs: list[dict[str, Any]]) -> dict[str, Any]:
             agg["section_metrics"][skey] = _avg_metric(
                 target_runs, ("evaluation", "section_averages", skey)
             )
+
+        # Aggregate per-iteration checkpoints when present
+        iter_keys_seen: set[int] = set()
+        for r in target_runs:
+            for k in (r.get("iteration_evaluations") or {}).keys():
+                try:
+                    iter_keys_seen.add(int(k))
+                except ValueError:
+                    pass
+        if iter_keys_seen:
+            by_iteration: dict[str, Any] = {}
+            for iter_k in sorted(iter_keys_seen):
+                sk = str(iter_k)
+                iter_records = [
+                    r["iteration_evaluations"][sk]
+                    for r in target_runs
+                    if sk in (r.get("iteration_evaluations") or {})
+                ]
+                iter_agg: dict[str, Any] = {
+                    "topics_evaluated": len(iter_records),
+                    "avg_wall_clock_seconds": _avg_metric(iter_records, ("wall_clock_seconds",)) or 0.0,
+                    "avg_unique_citations": _avg_metric(iter_records, ("unique_citations",)) or 0.0,
+                    "carried_forward_count": sum(1 for rec in iter_records if rec.get("carried_forward")),
+                    "metrics": {},
+                    "section_metrics": {},
+                }
+                for key in metric_keys:
+                    iter_agg["metrics"][key] = _avg_metric(iter_records, ("evaluation", key))
+                for skey in section_keys:
+                    iter_agg["section_metrics"][skey] = _avg_metric(
+                        iter_records, ("evaluation", "section_averages", skey)
+                    )
+                by_iteration[sk] = iter_agg
+            agg["by_iteration"] = by_iteration
+
         summary["targets"][target_label] = agg
+
+    all_iters = sorted({
+        int(k)
+        for data in summary["targets"].values()
+        for k in (data.get("by_iteration") or {}).keys()
+    })
+    if all_iters:
+        summary["checkpoint_iterations"] = all_iters
 
     return summary
 
@@ -482,129 +526,186 @@ def _has_reference_metrics(summary: dict[str, Any]) -> bool:
 
 
 def print_agent_summary(summary: dict[str, Any]) -> None:
-    """Print comparative Ragas + Agent scorecard table to terminal."""
-    include_ref = _has_reference_metrics(summary)
-    table = Table(title="DeepSearch-Local Section 4.x Ragas Agent Benchmark", header_style="bold cyan")
+    """Print comparative section-level Ragas + deterministic Agent scorecard table to terminal."""
+    table = Table(title="DeepSearch-Local Section-Level Ragas Agent Benchmark", header_style="bold cyan")
     table.add_column("Target Model", style="bold")
     table.add_column("Topics", justify="center")
-    table.add_column("Faithfulness", justify="right")
-    table.add_column("Ans. Rel.", justify="right")
-    table.add_column("Ctx Prec.", justify="right")
-    if include_ref:
-        table.add_column("Ctx Recall", justify="right")
-        table.add_column("Entity Rec.", justify="right")
-    table.add_column("Rubric", justify="right")
+    table.add_column("Sec. Faith.", justify="right")
+    table.add_column("Sec. Ans. Rel.", justify="right")
+    table.add_column("Sec. Ctx Prec.", justify="right")
     table.add_column("Cit. Prec.", justify="right")
-    table.add_column("Outline Cov.", justify="right")
+    table.add_column("Unmatched", justify="right")
+    table.add_column("Unique Cit.", justify="right")
     table.add_column("Composite", justify="right")
     table.add_column("Avg Time (s)", justify="right")
 
     for target_label, data in summary.get("targets", {}).items():
         m = data["metrics"]
-        row = [
+        sm = data.get("section_metrics", {})
+        table.add_row(
             target_label,
             str(data["topics_evaluated"]),
-            _fmt(m.get("faithfulness")),
-            _fmt(m.get("answer_relevancy")),
-            _fmt(m.get("context_precision")),
-        ]
-        if include_ref:
-            row.extend([
-                _fmt(m.get("context_recall")),
-                _fmt(m.get("context_entity_recall")),
-            ])
-        row.extend([
-            _fmt(m.get("aspect_critique_score")),
+            _fmt(sm.get("section_faithfulness")),
+            _fmt(sm.get("section_answer_relevancy")),
+            _fmt(sm.get("section_context_precision")),
             _fmt(m.get("citation_precision")),
-            _fmt(m.get("outline_coverage")),
+            _fmt(m.get("unmatched_citations")),
+            f"{data['avg_unique_citations']:.1f}",
             _fmt(m.get("composite_score")),
             f"{data['avg_wall_clock_seconds']:.1f}",
-        ])
-        table.add_row(*row)
+        )
     console.print(table)
 
 
+def _render_scorecard_table_rows(
+    summary_targets: dict[str, Any],
+    iter_key: str | None = None,
+) -> list[str]:
+    """Render Markdown table rows for either final summary or a specific iteration checkpoint."""
+    rows: list[str] = []
+    for target_label, data in summary_targets.items():
+        if iter_key is not None:
+            iter_data = (data.get("by_iteration") or {}).get(iter_key)
+            if not iter_data:
+                continue
+            m = iter_data["metrics"]
+            sm = iter_data.get("section_metrics", {})
+            topics = iter_data["topics_evaluated"]
+            avg_cit = iter_data["avg_unique_citations"]
+            avg_time = iter_data["avg_wall_clock_seconds"]
+            carried = iter_data.get("carried_forward_count", 0)
+            suffix = "*" if carried else ""
+        else:
+            m = data["metrics"]
+            sm = data.get("section_metrics", {})
+            topics = data["topics_evaluated"]
+            avg_cit = data["avg_unique_citations"]
+            avg_time = data["avg_wall_clock_seconds"]
+            suffix = ""
+
+        def _cell(val: float | None, bold: bool = False) -> str:
+            txt = _fmt(val)
+            if bold:
+                txt = f"**{txt}**"
+            if suffix and val is not None:
+                return f"{txt}\\{suffix}"
+            return txt
+
+        cells = [
+            f"**{target_label}**",
+            str(topics),
+            _cell(sm.get("section_faithfulness")),
+            _cell(sm.get("section_answer_relevancy")),
+            _cell(sm.get("section_context_precision")),
+            _cell(m.get("citation_precision")),
+            _cell(m.get("unmatched_citations")),
+            f"{avg_cit:.1f}",
+            _cell(m.get("composite_score"), bold=True),
+            f"{avg_time:.1f}",
+        ]
+        rows.append("| " + " | ".join(cells) + " |")
+    return rows
+
+
+def _extract_iter_metric_value(iter_data: dict[str, Any], metric_name: str) -> float | None:
+    """Lookup a metric from either section_metrics or metrics inside an iteration summary."""
+    if metric_name in ("section_faithfulness", "section_answer_relevancy", "section_context_precision"):
+        return (iter_data.get("section_metrics") or {}).get(metric_name)
+    return (iter_data.get("metrics") or {}).get(metric_name)
+
+
 def generate_agent_markdown_report(summary: dict[str, Any], runs: list[dict[str, Any]]) -> str:
-    """Generate Markdown report summarizing Ragas + deterministic agent evaluation results."""
+    """Generate Markdown report summarizing section-level Ragas + deterministic agent evaluation results."""
     now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    include_ref = _has_reference_metrics(summary)
 
     headers = [
         "Target Model",
         "Topics",
-        "Faithfulness",
-        "Answer Relevancy",
-        "Context Precision",
-    ]
-    if include_ref:
-        headers.extend(["Context Recall", "Entity Recall"])
-    headers.extend([
-        "Rubric",
+        "Section Faithfulness",
+        "Section Answer Relevancy",
+        "Section Context Precision",
         "Citation Precision",
-        "Outline Coverage",
+        "Unmatched Citations",
+        "Unique Citations",
         "Composite",
         "Avg Time (s)",
-    ])
+    ]
     aligns = [":---"] + [":---:"] * (len(headers) - 1)
 
     lines = [
-        "# DeepSearch-Local: Ragas Agent Benchmark Report",
+        "# DeepSearch-Local: Section-Level Ragas Agent Benchmark Report",
         f"**Date:** {now_str}  ",
         f"**Total Evaluated Runs:** {summary.get('total_runs', 0)}\n",
-        "## 1. Report-Level Ragas & Deterministic Scorecard\n",
+        "## 1. Section-Level Ragas & Deterministic Scorecard\n",
         "| " + " | ".join(headers) + " |",
         "| " + " | ".join(aligns) + " |",
     ]
-    for target_label, data in summary.get("targets", {}).items():
-        m = data["metrics"]
-        cells = [
-            f"**{target_label}**",
-            str(data["topics_evaluated"]),
-            _fmt(m.get("faithfulness")),
-            _fmt(m.get("answer_relevancy")),
-            _fmt(m.get("context_precision")),
-        ]
-        if include_ref:
-            cells.extend([
-                _fmt(m.get("context_recall")),
-                _fmt(m.get("context_entity_recall")),
-            ])
-        cells.extend([
-            _fmt(m.get("aspect_critique_score")),
-            _fmt(m.get("citation_precision")),
-            _fmt(m.get("outline_coverage")),
-            f"**{_fmt(m.get('composite_score'))}**",
-            f"{data['avg_wall_clock_seconds']:.1f}",
+    targets_map = summary.get("targets", {})
+    lines.extend(_render_scorecard_table_rows(targets_map))
+
+    checkpoint_iters: list[int] = summary.get("checkpoint_iterations") or []
+    if checkpoint_iters:
+        iter_labels = [f"Iter {k}" for k in checkpoint_iters]
+        delta_headers = ["Target Model", "Metric", *iter_labels, f"Δ ({checkpoint_iters[0]}→{checkpoint_iters[-1]})"]
+        delta_aligns = [":---", ":---"] + [":---:"] * (len(iter_labels) + 1)
+        lines.extend([
+            "\n## 2. Iteration Progression Delta (Compact)\n",
+            "| " + " | ".join(delta_headers) + " |",
+            "| " + " | ".join(delta_aligns) + " |",
         ])
-        lines.append("| " + " | ".join(cells) + " |")
 
-    lines.extend([
-        "",
-        "## 2. Section-Level Ragas Averages\n",
-        "| Target Model | Section Faithfulness | Section Answer Relevancy | Section Context Precision |",
-        "| :--- | :---: | :---: | :---: |",
-    ])
-    for target_label, data in summary.get("targets", {}).items():
-        sm = data.get("section_metrics", {})
-        lines.append(
-            f"| **{target_label}** | {_fmt(sm.get('section_faithfulness'))} | "
-            f"{_fmt(sm.get('section_answer_relevancy'))} | {_fmt(sm.get('section_context_precision'))} |"
-        )
+        tracked_metrics = [
+            ("Composite", "composite_score"),
+            ("Sec. Faithfulness", "section_faithfulness"),
+            ("Sec. Ans. Relevancy", "section_answer_relevancy"),
+            ("Sec. Ctx Precision", "section_context_precision"),
+        ]
+        any_carried = False
+        for target_label, data in targets_map.items():
+            by_iter = data.get("by_iteration") or {}
+            for m_idx, (m_label, m_key) in enumerate(tracked_metrics):
+                model_cell = f"**{target_label}**" if m_idx == 0 else ""
+                vals: list[float | None] = []
+                cells: list[str] = []
+                for k in checkpoint_iters:
+                    it_data = by_iter.get(str(k))
+                    val = _extract_iter_metric_value(it_data, m_key) if it_data else None
+                    vals.append(val)
+                    carried = bool(it_data and it_data.get("carried_forward_count"))
+                    if carried:
+                        any_carried = True
+                    cells.append(f"{_fmt(val)}{'*' if (carried and val is not None) else ''}")
+                first_v, last_v = vals[0], vals[-1]
+                delta_str = f"{(last_v - first_v):+.3f}" if (first_v is not None and last_v is not None) else "N/A"
+                lines.append("| " + " | ".join([model_cell, m_label, *cells, delta_str]) + " |")
 
-    lines.append("\n## 3. Per-Topic Run Details\n")
+        if any_carried:
+            lines.append("\n*\\*Includes topics that converged early and carried forward their final iteration's scores.*")
+
+        lines.append("\n## 3. Full Metrics by Iteration\n")
+        for k in checkpoint_iters:
+            lines.extend([
+                f"### Iteration {k}\n",
+                "| " + " | ".join(headers) + " |",
+                "| " + " | ".join(aligns) + " |",
+            ])
+            lines.extend(_render_scorecard_table_rows(targets_map, iter_key=str(k)))
+            lines.append("")
+
+    detail_section_num = 4 if checkpoint_iters else 2
+    lines.append(f"\n## {detail_section_num}. Per-Topic Run Details\n")
     for idx, r in enumerate(runs, start=1):
         ev = r["evaluation"]
+        sa = ev.get("section_averages", {})
         score_parts = [
-            f"Faithfulness={_fmt(ev.get('faithfulness'))}",
-            f"AnswerRelevancy={_fmt(ev.get('answer_relevancy'))}",
-            f"ContextPrecision={_fmt(ev.get('context_precision'))}",
-            f"Rubric={_fmt(ev.get('aspect_critique_score'))}",
+            f"SecFaithfulness={_fmt(sa.get('section_faithfulness'))}",
+            f"SecAnswerRelevancy={_fmt(sa.get('section_answer_relevancy'))}",
+            f"SecContextPrecision={_fmt(sa.get('section_context_precision'))}",
+            f"CitationPrecision={_fmt(ev.get('citation_precision'))}",
+            f"UnmatchedCitations={ev.get('unmatched_citations', 0)}",
+            f"CitationDiversity={_fmt(ev.get('citation_diversity'))}",
+            f"Composite={_fmt(ev.get('composite_score'))}",
         ]
-        if ev.get("context_recall") is not None:
-            score_parts.append(f"ContextRecall={_fmt(ev.get('context_recall'))}")
-        if ev.get("context_entity_recall") is not None:
-            score_parts.append(f"EntityRecall={_fmt(ev.get('context_entity_recall'))}")
-        score_parts.append(f"Composite={_fmt(ev.get('composite_score'))}")
 
         lines.extend([
             f"### {idx}. [{r['topic_id']}] {r['topic']} — *{r['target_label']}*",
@@ -616,6 +717,76 @@ def generate_agent_markdown_report(summary: dict[str, Any], runs: list[dict[str,
     return "\n".join(lines)
 
 
+def _load_agent_checkpoint(checkpoint_file: Path) -> dict[tuple[str, str], dict[str, Any]]:
+    """Load previously completed (target_label, topic_id) runs from a JSONL checkpoint."""
+    completed: dict[tuple[str, str], dict[str, Any]] = {}
+    if not checkpoint_file.is_file():
+        return completed
+    for line in checkpoint_file.read_text(encoding="utf-8").splitlines():
+        raw = line.strip()
+        if not raw:
+            continue
+        try:
+            rec = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        key = (str(rec.get("target_label", "")), str(rec.get("topic_id", "")))
+        if key[0] and key[1]:
+            completed[key] = rec
+    return completed
+
+
+async def _evaluate_iteration_checkpoints(
+    evaluator: RagasEvaluator,
+    run_data: dict[str, Any],
+    checkpoint_iterations: tuple[int, ...],
+    use_ragas: bool,
+    target: AgentTargetConfig,
+    skip_section_ragas: bool,
+    reference_free: bool,
+) -> dict[str, dict[str, Any]]:
+    """Score captured synthesis snapshots at each target iteration, carrying forward on early exit."""
+    snap_by_iter = {
+        int(s["iteration"]): s for s in (run_data.get("iteration_snapshots") or [])
+    }
+    iter_evals: dict[str, dict[str, Any]] = {}
+    last_record: dict[str, Any] | None = None
+
+    for iter_k in sorted(checkpoint_iterations):
+        snap = snap_by_iter.get(iter_k)
+        if snap is not None:
+            snap_eval = await evaluator.aevaluate_report(
+                topic=run_data["topic"],
+                report=snap["draft_report"],
+                retrieved_contexts=snap["retrieved_contexts"],
+                reference=None if reference_free else run_data.get("reference"),
+                ground_truth_sources=snap["evidence_chunks"],
+                citation_map=None,
+                section_records=None if skip_section_ragas else snap["section_records"],
+                run_ragas=use_ragas and target.provider != "mock",
+            )
+            record = {
+                "iteration": iter_k,
+                "source_iteration": iter_k,
+                "carried_forward": False,
+                "wall_clock_seconds": snap["wall_clock_seconds"],
+                "unique_citations": snap["unique_citations"],
+                "evaluation": snap_eval,
+            }
+            last_record = record
+        elif last_record is not None:
+            record = {
+                **last_record,
+                "iteration": iter_k,
+                "carried_forward": True,
+            }
+        else:
+            continue
+        iter_evals[str(iter_k)] = record
+
+    return iter_evals
+
+
 async def _run_agent_benchmark_async(
     targets: list[AgentTargetConfig],
     dataset_items: list[dict[str, Any]],
@@ -625,6 +796,8 @@ async def _run_agent_benchmark_async(
     judge_model: str | None,
     skip_section_ragas: bool = False,
     reference_free: bool = False,
+    checkpoint_file: Path | None = None,
+    checkpoint_iterations: tuple[int, ...] | None = None,
 ) -> list[dict[str, Any]]:
     harness = DeepSearchAgentHarness(max_iterations=max_iterations, retain_collection=False)
     is_mock_only = all(t.provider == "mock" for t in targets)
@@ -633,6 +806,13 @@ async def _run_agent_benchmark_async(
         judge_model=judge_model,
         force_mock=(not use_ragas) or is_mock_only,
     )
+    if not evaluator.force_mock:
+        active_judge = await evaluator.apreflight_judge()
+        console.print(f"Active Judge: [green]{active_judge}[/green]")
+
+    completed_map = _load_agent_checkpoint(checkpoint_file) if checkpoint_file else {}
+    if completed_map:
+        console.print(f"Resuming from checkpoint: [yellow]{len(completed_map)}[/yellow] completed run(s) loaded")
 
     runs: list[dict[str, Any]] = []
     total = len(targets) * len(dataset_items)
@@ -641,25 +821,60 @@ async def _run_agent_benchmark_async(
     for target in targets:
         for item in dataset_items:
             step += 1
+            topic_id = str(item.get("id", ""))
+            cache_key = (target.label, topic_id)
+            if cache_key in completed_map:
+                console.print(
+                    f"[{step}/{total}] Skipping [bold]{target.label}[/bold] on [cyan]{topic_id}[/cyan] (cached in checkpoint)"
+                )
+                runs.append(completed_map[cache_key])
+                continue
+
             console.print(
-                f"[{step}/{total}] Running [bold]{target.label}[/bold] on [cyan]{item.get('id')}[/cyan]: {item['topic'][:60]}..."
+                f"[{step}/{total}] Running [bold]{target.label}[/bold] on [cyan]{topic_id}[/cyan]: {item['topic'][:60]}..."
             )
-            run_data = await harness.run_topic(target, item)
+            run_data = (
+                await harness.run_topic(target, item, checkpoint_iterations=checkpoint_iterations)
+                if checkpoint_iterations
+                else await harness.run_topic(target, item)
+            )
             evaluation = await evaluator.aevaluate_report(
                 topic=run_data["topic"],
                 report=run_data["final_report"],
                 retrieved_contexts=run_data["retrieved_contexts"],
                 reference=None if reference_free else run_data.get("reference"),
-                expected_outline_topics=run_data.get("expected_key_aspects"),
                 ground_truth_sources=run_data["evidence_chunks"],
                 citation_map=run_data["citation_map"],
                 section_records=None if skip_section_ragas else run_data["section_records"],
                 run_ragas=use_ragas and target.provider != "mock",
             )
             run_data["evaluation"] = evaluation
+            if checkpoint_iterations:
+                run_data["iteration_evaluations"] = await _evaluate_iteration_checkpoints(
+                    evaluator=evaluator,
+                    run_data=run_data,
+                    checkpoint_iterations=checkpoint_iterations,
+                    use_ragas=use_ragas,
+                    target=target,
+                    skip_section_ragas=skip_section_ragas,
+                    reference_free=reference_free,
+                )
             runs.append(run_data)
+            if checkpoint_file is not None:
+                checkpoint_file.parent.mkdir(parents=True, exist_ok=True)
+                with checkpoint_file.open("a", encoding="utf-8") as cf:
+                    cf.write(json.dumps(run_data, default=str) + "\n")
+                    cf.flush()
 
     return runs
+
+
+def _parse_checkpoint_iters(raw: str | None) -> tuple[int, ...] | None:
+    """Parse comma-separated iteration checkpoint numbers (e.g., '0,1,3,5')."""
+    if not raw or not raw.strip():
+        return None
+    parsed = tuple(sorted({int(part.strip()) for part in raw.split(",") if part.strip()}))
+    return parsed or None
 
 
 def run_agent_benchmarks(
@@ -672,11 +887,15 @@ def run_agent_benchmarks(
     judge_model: str | None = None,
     skip_section_ragas: bool = False,
     reference_free: bool = False,
+    resume_from: str | None = None,
     output_dir: str = "./eval/results",
+    checkpoint_iterations: tuple[int, ...] | None = None,
 ) -> dict[str, Any]:
     """Execute end-to-end LangGraph agent benchmarking scored with Ragas."""
     out_path = Path(output_dir)
     out_path.mkdir(parents=True, exist_ok=True)
+    ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    checkpoint_file = Path(resume_from) if resume_from else (out_path / f"agent_ragas_checkpoint_{ts}.jsonl")
 
     target_specs = targets or [
         "base:ollama:qwen2.5:3b",
@@ -691,8 +910,9 @@ def run_agent_benchmarks(
     console.print(f"Max Loops:    {max_iterations}")
     console.print(f"Ragas Judge:  {'Enabled' if use_ragas else 'Mock/Deterministic only'}")
     console.print(
-        f"Eval Scope:   {'Reference-free only' if reference_free else 'Auto (uses dataset reference if present)'}\n"
+        f"Eval Scope:   {'Reference-free only' if reference_free else 'Auto (uses dataset reference if present)'}"
     )
+    console.print(f"Checkpoint:   [blue]{checkpoint_file}[/blue]\n")
 
     runs = asyncio.run(
         _run_agent_benchmark_async(
@@ -704,13 +924,14 @@ def run_agent_benchmarks(
             judge_model=judge_model,
             skip_section_ragas=skip_section_ragas,
             reference_free=reference_free,
+            checkpoint_file=checkpoint_file,
+            checkpoint_iterations=checkpoint_iterations,
         )
     )
 
     summary = aggregate_agent_results(runs)
     print_agent_summary(summary)
 
-    ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
     json_path = out_path / f"agent_ragas_results_{ts}.json"
     md_path = out_path / f"agent_ragas_report_{ts}.md"
 
@@ -770,6 +991,18 @@ def main() -> None:
         action="store_true",
         help="Run only reference-free Ragas metrics even if dataset items contain 'reference'",
     )
+    parser.add_argument(
+        "--resume-from",
+        type=str,
+        default=None,
+        help="Path to a prior agent_ragas_checkpoint_*.jsonl file to resume an interrupted run",
+    )
+    parser.add_argument(
+        "--checkpoint-iters",
+        type=str,
+        default=None,
+        help="Comma-separated synthesis iterations to snapshot and score (e.g. '0,1,3,5')",
+    )
     parser.add_argument("--output_dir", type=str, default="./eval/results", help="Directory for output reports")
 
     args = parser.parse_args()
@@ -786,7 +1019,9 @@ def main() -> None:
             judge_model=args.judge_model,
             skip_section_ragas=args.skip_section_ragas,
             reference_free=args.reference_free,
+            resume_from=args.resume_from,
             output_dir=args.output_dir,
+            checkpoint_iterations=_parse_checkpoint_iters(args.checkpoint_iters),
         )
         return
 
