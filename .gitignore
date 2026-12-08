@@ -84,3 +84,7 @@ src-tauri/gen/
 *.log
 logs/
 temp/
+
+# Transient Ragas checkpoints & partial evaluation reports
+eval/results/*checkpoint*.jsonl
+eval/results/agent_ragas_partial_report.md
