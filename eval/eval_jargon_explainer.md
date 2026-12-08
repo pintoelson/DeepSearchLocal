@@ -23,7 +23,7 @@ Evaluating an autonomous deep research agent requires fundamentally different me
 
 To evaluate an autonomous research agent rigorously, DeepSearch-Local implements a **two-tier evaluation framework**:
 1. **Tier 1 (Deterministic Syntactic & Citational Verification):** Strict regex, JSON AST parsers, and citation bracket extractors.
-2. **Tier 2 (Semantic LLM-as-a-Judge & Ragas):** Frontier cloud models evaluating multi-turn factual grounding, outline completeness, and hallucination penalties.
+2. **Tier 2 (Semantic LLM-as-a-Judge & Ragas):** Frontier cloud models evaluating multi-turn factual grounding, response relevancy, context precision, and hallucination penalties.
 
 ---
 
@@ -46,7 +46,7 @@ flowchart TD
 | **1. Tool Calling** | Emits markdown conversational preamble (`"Here is the tool you asked for:"`), escapes quotes incorrectly, or produces invalid JSON. | Emits **raw, valid JSON** conforming 100% to schema with valid argument typing. | Deterministic `json.loads` + AST extraction (`eval/metrics.py`) |
 | **2. Grounded Synthesis** | Hallucinates plausible-sounding facts, cites non-existent sources, or invents citation formats. | Extracts facts **strictly from provided chunks** and cites with verbatim tags (`[^chunk_id]`). | Citation regex extractor + Hallucination verification |
 | **3. Query Decomposition** | Generates overlapping/duplicate queries (e.g., "Ryzen power", "Ryzen wattage", "Ryzen electricity"). | Decomposes topic into **3–5 orthogonal search angles** (architecture, idle, peak load, benchmarks). | Orthogonal semantic distance & LLM Judge rubric |
-| **4. Gap Reflection** | Claims research is complete when major outline sections lack evidence; asks generic follow-ups. | Identifies **specific missing facts**, names target sections, and formulates targeted queries. | Gap extraction + Outline coverage scoring |
+| **4. Gap Reflection** | Claims research is complete when major outline sections lack evidence; asks generic follow-ups. | Identifies **specific missing facts**, names target sections, and formulates targeted queries. | Gap extraction + expected-aspect keyword overlap |
 
 ---
 
@@ -85,13 +85,13 @@ To ensure benchmark runs never fail due to API rate limits or network outages, t
 
 ```mermaid
 flowchart TD
-    JudgeCall[Judge Evaluation Request] --> Primary[Primary Judge: RWTH-GPT / gpt-4o]
+    JudgeCall[Judge Evaluation Request] --> Primary["Primary Judge: RWTH-GPT (gpt-6-luna)\nRate-Limit Fallback: mistralai-mistral-small-4-119b"]
     Primary -->|HTTP 200| Success[Return 1-5 Score & Reasoning]
-    Primary -->|Rate Limit 429 / Auth Error| Secondary[Secondary Judge: Google Gemini 1.5 Pro]
+    Primary -->|Rate Limit 429 / Auth Error| Secondary["Secondary Judge: Google Gemini (gemini-2.5-flash)"]
     Secondary -->|HTTP 200| Success
-    Secondary -->|API Error| Tertiary[Tertiary Judge: OpenRouter Frontier Model]
+    Secondary -->|API Error| Tertiary["Tertiary Judge: OpenRouter (meta-llama/llama-3.3-70b-instruct)"]
     Tertiary -->|HTTP 200| Success
-    Tertiary -->|Network Offline| Mock[Offline Mock Heuristic Judge]
+    Tertiary -->|Network Offline| Mock["Offline Heuristic Judge (MockJudge)"]
     Mock --> Success
 ```
 
@@ -119,7 +119,7 @@ classDiagram
         +generate() GenerationResult
     }
     class HuggingFaceRunner {
-        +model_id_or_path: str
+        +model_path_or_name: str
         +adapter_path: str
         +generate() GenerationResult
     }
@@ -163,16 +163,14 @@ flowchart TD
 ```
 
 ### Evaluated Agentic Metrics:
-1. **Ragas Faithfulness, Answer Relevancy, Context Precision, Context Recall & Entity Recall:**
-   $$\text{Faithfulness} = \frac{|\text{Verifiable Claims in Generated Report}|}{|\text{Total Claims in Generated Report}|}$$
-   Evaluated at both **section-level** (against each section's Top-4 reranked chunks) and **report-level** (against retrieved corpus and 25 gold `reference` answers).
-2. **Citation Precision:**
-   Measures the percentage of sequential citation pills (`[1]`, `[2]`) and `[^chunk_id]` tags that map cleanly to retrieved source chunks.
-3. **Outline Coverage:**
-   $$\text{Outline Coverage} = \frac{|\text{Outline Sub-Questions Answered}|}{|\text{Total Sub-Questions Planned}|}$$
-4. **Tool Execution Success Rate:**
-   Percentage of agent tool calls executed with 100% valid JSON syntax on the first pass (zero parser crashes).
-5. **Inference Latency & Total Compute Cost:**
+1. **Section-Level Ragas (`Faithfulness`, `AnswerRelevancy`, `ContextPrecisionWithoutReference`):**
+   $$\text{Faithfulness} = \frac{|\text{Verifiable Claims in Section Draft}|}{|\text{Total Claims in Section Draft}|}$$
+   Evaluated at **section granularity** (against each section's retrieved chunks in `section_contexts`, avoiding unfair whole-report 6-chunk truncation); under offline `--no-ragas` / mock runs, deterministic citation/chunk-coverage proxies fill fallback fields (`citation_precision`, `chunk_coverage`).
+2. **Citation Precision, Unique Citations & Diversity:**
+   Measures the percentage of sequential citation pills (`[1]`, `[2]`) and `[^chunk_id]` tags that map cleanly to retrieved source chunks—penalizing leftover unmatched `[^tag]` orphans—alongside `unique_citations` and `citation_diversity` (`min(unique / 5.0, 1.0)`).
+3. **Tool Execution Success Rate & Query Diversity (`--mode tasks`):**
+   Percentage of agent tool calls executed with 100% valid JSON syntax on the first pass (`evaluate_tool_calling`) plus word-Jaccard orthogonality across generated queries (`calculate_query_diversity`).
+4. **Inference Latency & Total Compute Cost:**
    Total wall-clock runtime and operational cost per report ($0.00 for local SLM vs. cloud equivalents).
 
 ---
@@ -182,13 +180,15 @@ flowchart TD
 | Module Path | Current Status | Responsibility |
 | :--- | :--- | :--- |
 | `eval/metrics.py` | Implemented | Tier 1 deterministic tool-calling, citation, query diversity, and gap reflection checks. |
-| `eval/llm_judge.py` | Implemented | Multi-tier pairwise judge (`RWTH-GPT` → `Gemini` → `OpenRouter` → `Mock`) for `--mode tasks`. |
+| `eval/llm_judge.py` | Implemented | Multi-tier pairwise judge (`RWTH-GPT` $\to$ `Gemini 2.5 Flash` $\to$ `OpenRouter` $\to$ `MockJudge`) for `--mode tasks`. |
 | `eval/model_runner.py` | Implemented | Ollama, HuggingFace/PEFT, and Mock runners for `--mode tasks`. |
 | `eval/ragas_adapters.py` | Implemented | Ragas Judge LLM factory + CPU `FastEmbedRagasEmbeddings` (`BAAI/bge-small-en-v1.5`). |
-| `eval/ragas_evaluator.py` | Implemented | Native Ragas evaluator (section-level & report-level RAG triad + reference metrics). |
+| `eval/ragas_evaluator.py` | Implemented | Native section-level Ragas evaluator (`Faithfulness`, `AnswerRelevancy`, `ContextPrecisionWithoutReference`) + deterministic citation precision/diversity checks. |
 | `eval/agent_harness.py` | Implemented | End-to-end LangGraph runner capturing `section_contexts` and `final_report` for `--mode agent`. |
 | `eval/run_benchmark.py` | Implemented | Unified CLI runner supporting `--mode tasks` and `--mode agent`. |
-| `eval/test_dataset.json` | Implemented | 25 diverse research topics with `expected_key_aspects` and gold `reference` answers. |
+| `eval/test_dataset.json` | Implemented | 25 diverse reference-free research topics with `expected_key_aspects`. |
+| `eval/test_dataset_tasks.jsonl` | Implemented | 20 single-turn benchmark items across the 4 capability dimensions (`--mode tasks`). |
+| `eval/run_retrieval_benchmark.py` | Implemented | Standalone retrieval ablation runner comparing `dense_only`, `sparse_only`, `hybrid_rrf`, and `hybrid_rrf_reranked` using `eval/retrieval_metrics.py` and `eval/retrieval_benchmark_dataset.json`. |
 
 ---
 
@@ -196,10 +196,10 @@ flowchart TD
 
 | Jargon Term | Plain English Definition | Role in DeepSearch-Local |
 | :--- | :--- | :--- |
-| **LLM-as-a-Judge** | Using an advanced frontier model (GPT-4o, Sonnet) to evaluate model outputs. | Provides automated, scalable semantic evaluation of synthesis quality. |
+| **LLM-as-a-Judge** | Using a larger cloud model (RWTH-GPT, Gemini 2.5 Flash, Llama 3.3 70B) to evaluate outputs. | Provides automated, scalable semantic evaluation of synthesis quality. |
 | **Faithfulness Score** | Ratio of statements in an answer that can be inferred directly from the context. | Core metric in Phase 6 ensuring reports do not contain hallucinated facts. |
 | **Citation Precision** | Percentage of citation markers that accurately support the immediate preceding claim. | Ensures `[1]` and `[^chunk_id]` tags point to true source evidence. |
-| **Outline Coverage** | Ratio of user outline questions successfully addressed in the final text. | Verifies the agent followed the research plan without omitting topics. |
+| **Unique Citations & Diversity** | Count and normalized spread (`min(unique / 5.0, 1.0)`) of verified cited sources. | Verifies multi-source synthesis breadth across the compiled report. |
 | **Ragas** | Open-source evaluation framework for RAG triad, context precision/recall, and faithfulness. | Standardized report & section evaluation framework in `eval/ragas_evaluator.py`. |
 | **Multi-Tier Fallback** | Cascading architecture trying primary API, then secondary, then mock heuristics. | Guarantees evaluation benchmarks never crash due to API rate limits. |
 | **Gold Standard Dataset** | Hand-curated or frontier-distilled set of reference prompts and expected behaviors. | `eval/test_dataset.json` (25 complex research topics). |

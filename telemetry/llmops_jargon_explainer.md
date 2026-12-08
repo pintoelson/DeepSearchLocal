@@ -1,14 +1,14 @@
-# Technical Explainer: LLM Observability, Distributed Tracing & Automated Evaluation (LLMOps)
+# Technical Explainer: LLM Observability & Distributed Tracing (LLMOps)
 
-This document breaks down the fundamental concepts, telemetry architectures, OpenTelemetry standards, and design rationale behind **Section 3.6 (LLM Observability & Tracing)** and **Section 4 (LLM-as-a-Judge via `phoenix.evals`)** of DeepSearch-Local.
+This document breaks down the fundamental concepts, telemetry architectures, OpenTelemetry standards, and design rationale behind **Section 3.6 (LLM Observability & Tracing)** of DeepSearch-Local.
 
 ---
 
 > [!NOTE]
 > **Why this document exists:**  
 > In traditional software engineering, you rely on plain text logs (`logger.info("Starting task")`), metrics (CPU/RAM graphs), or error stack traces (Sentry).  
-> In multi-step autonomous LLM agents, **traditional logging completely breaks down**. When an agent runs for 60–90 seconds, makes 15 LLM calls across 6 graph nodes, searches the web, chunks text, reranks passages, and self-corrects after finding factual gaps, a flat text log file is nearly impossible to debug.  
-> This explainer demystifies **LLM Observability, Distributed Tracing, and LLM-as-a-Judge Automated Evaluation** using our chosen lightweight local engine: **Arize Phoenix**.
+> In multi-step autonomous LLM agents, **traditional logging completely breaks down**. When an agent runs for 60–180 seconds, makes 15+ LLM calls across 6 graph nodes, searches the web, chunks text, reranks passages, and self-corrects after finding factual gaps, a flat text log file is nearly impossible to debug.  
+> This explainer demystifies **LLM Observability and Distributed Tracing** using our chosen lightweight local engine: **Arize Phoenix**. (For automated RAG & synthesis evaluation using Ragas, see [ragas_jargon_explainer.md](file:///home/elson/Files/DeepSearchLocal/eval/ragas_jargon_explainer.md).)
 
 ---
 
@@ -59,7 +59,7 @@ Distributed tracing was invented by Google (the *Dapper* paper) to track microse
 │ TRACE: Entire Research Session (session_id = "a8f3b9c1", Total: 62.4s)      │
 │                                                                             │
 │  ├─► SPAN 1: planner_node (2.8s)                                            │
-│  │    └─► SPAN 1.1: llm.agenerate (model="qwen2.5-3b-instruct", 2.7s)      │
+│  │    └─► SPAN 1.1: llm.agenerate (model="deepsearch-3b:latest", 2.7s)      │
 │  │          [Input: prompt, Output: JSON outline, Tokens: 420 prompt / 310 out]
 │  │                                                                          │
 │  ├─► SPAN 2: search_scrape_node (8.5s)                                      │
@@ -92,7 +92,7 @@ Distributed tracing was invented by Google (the *Dapper* paper) to track microse
   * A **Name** (e.g., `planner_node`, `hybrid_search`, `llm_generate`).
   * A **Start Time** and **End Time** (from which exact latency is derived).
   * A **Parent Span ID**: Spans nest inside parent spans, forming a tree / Directed Acyclic Graph (DAG).
-  * **Attributes (Metadata / Tags):** Key-value data attached to the span (e.g., `model="qwen2.5-3b-instruct"`, `tokens.prompt=412`).
+  * **Attributes (Metadata / Tags):** Key-value data attached to the span (e.g., `model="deepsearch-3b:latest"`, `tokens.prompt=412`).
   * **Status:** `OK` or `ERROR` (with error messages if a step crashed).
 
 ---
@@ -107,7 +107,7 @@ Standard OTel was built for microservices and database queries (`http.status_cod
 **OpenInference** (created by the Arize team) is a set of open semantic conventions extending OTel for AI and LLMs:
 - `llm.input_messages`: Standard JSON format for chat history.
 - `llm.output_messages`: Standard JSON format for assistant completions.
-- `llm.model_name`: e.g., `qwen2.5-3b-instruct`.
+- `llm.model_name`: e.g., `deepsearch-3b:latest` or `qwen3.5:4b`.
 - `llm.token_count.prompt`: Input token count.
 - `llm.token_count.completion`: Output token count.
 - `tool.name` and `tool.parameters`: Structured tool call execution data.
@@ -136,8 +136,8 @@ DeepSearch-Local operates under a strict consumer hardware budget: an **NVIDIA G
 ### The Architectural Advantage of Phoenix
 * **Zero Additional Docker Containers:** Unlike enterprise systems like Langfuse (which require a PostgreSQL container + a Node.js web server container consuming ~1.5 GB of RAM), **Arize Phoenix runs as a lightweight, embedded Python process** (`pip install arize-phoenix`).
 * **Ultra-Low Memory Footprint:** Phoenix uses only **~100–150 MB of RAM**, storing traces in a local SQLite file (`./data/phoenix.db`).
-* **Zero Account / Zero Key Setup:** Anyone who clones the repo runs `python -m api.main`, and Phoenix immediately boots up on `http://localhost:6006`. There are no logins, no organization passwords, and no API keys to configure.
-* **Vector Space 3D Visualizer:** Phoenix features a built-in 3D UMAP / t-SNE projector that lets you inspect your Qdrant embeddings visually in the browser.
+* **Zero Account / Zero Key Setup:** When FastAPI boots (`ServiceManager.start_all_background()` -> `TelemetryManager.start()`), Phoenix launches in-thread on `http://127.0.0.1:6006` (or attaches to an already-running local Phoenix server). There are no logins, organization passwords, or API keys to configure.
+* **Vector Space 3D Visualizer:** Phoenix features a built-in 3D UMAP / t-SNE projector powered by `embedding_span` + `record_embedding_batch` in `rag/vector_store.py`, letting you inspect indexed Qdrant chunk embeddings visually in the browser.
 
 ---
 
@@ -148,128 +148,100 @@ DeepSearch-Local operates under a strict consumer hardware budget: an **NVIDIA G
 - **Completion (Output) Tokens:** The tokens generated by the model in response.
 - **Generation Speed ($\text{tokens/sec}$):**
   $$\text{Speed} = \frac{\text{Completion Tokens}}{T_{\text{generation}} - \text{TTFT}}$$
-  On our local RTX 3050 with 4-bit Qwen2.5-3B, this averages **32–38 tokens/second**. If VRAM is exhausted and Ollama spills KV-cache to system RAM, speed collapses to **2–4 tokens/second**. Phoenix immediately flags this drop.
+  On our local RTX 3050 with 4-bit `deepsearch-3b:latest` (`qwen2.5:3b` base; `qwen3.5:4b` is also supported with `think: false`), this averages **32–38 tokens/second**. If VRAM is exhausted and Ollama spills KV-cache to system RAM, speed collapses to **2–4 tokens/second**. Phoenix immediately flags this drop.
 
 ### 2. Operational Cost
-- **Local Model Cost:** Running `qwen2.5-3b-instruct` on local hardware costs **\$0.00** in API fees. Phoenix records actual cost as \$0.00 while tracking exact prompt and completion token counts.
+- **Local Model Cost:** Running `deepsearch-3b:latest` on local hardware costs **\$0.00** in API fees. Phoenix records actual cost as \$0.00 while tracking exact prompt and completion token counts.
 
 ---
 
-## 6. How Instrumentation Works: `openinference-instrumentation-langchain`
+## 6. How Instrumentation Works (`telemetry/manager.py` & `telemetry/spans.py`)
 
-Arize Phoenix automatically instruments LangGraph and LangChain pipelines via OpenInference:
+`TelemetryManager` (`telemetry/manager.py`) manages the embedded Phoenix server and configures an **isolated** OpenTelemetry `TracerProvider` (`set_global_tracer_provider=False` so FastAPI `/health` polling never spams Phoenix traces):
 
 ```python
 import phoenix as px
 from openinference.instrumentation.langchain import LangChainInstrumentor
+from phoenix.otel import register as register_phoenix_tracer
 
-# 1. Launch Phoenix in the background (served at http://localhost:6006)
-px.launch_app(port=6006)
+# 1. Launch Phoenix in a background thread (unless an external Phoenix server is already listening)
+session = px.launch_app(host="127.0.0.1", run_in_thread=True, use_temp_dir=False)
 
-# 2. Automatically wrap LangGraph, nodes, and tool calls with OpenTelemetry spans
-LangChainInstrumentor().instrument()
+# 2. Register isolated TracerProvider exporting batches to http://127.0.0.1:6006/v1/traces
+tracer_provider = register_phoenix_tracer(
+    project_name="deepsearch-local",
+    endpoint="http://127.0.0.1:6006/v1/traces",
+    batch=True,
+    set_global_tracer_provider=False,
+)
+
+# 3. Instrument LangGraph nodes against the isolated TracerProvider
+LangChainInstrumentor().instrument(tracer_provider=tracer_provider)
 ```
 
-When `graph.ainvoke()` executes, OpenInference intercepts LangGraph's internal events and streams spans directly into Phoenix's local collector.
+In `api/routes/research.py`, each run opens a root `CHAIN` span via `with telemetry.research_trace_span(session_id=..., topic=...):`, which binds the real OpenTelemetry `trace_id` to the session's Phoenix deep-link URL and calls `force_flush()` on exit.
 
-### Custom Spans for RAG & In-Process Tools
-For non-LangChain operations (like Qdrant server-side RRF prefetch and cross-encoder reranking), we wrap them in custom spans:
+### Custom Spans for Tools, RAG & Embeddings (`telemetry/spans.py`)
+For non-LangChain operations (tool dispatch, Qdrant hybrid RRF, cross-encoder reranking, and FastEmbed vectors), `telemetry/spans.py` provides fail-open context managers:
 ```python
-from telemetry.spans import rag_retrieval_span, rerank_span
+from telemetry.spans import embedding_span, rag_retrieval_span, record_embedding_batch, rerank_span, tool_span
 
-with rag_retrieval_span(query="AMD power consumption", top_k=15):
-    candidates = await retriever.retrieve(query, top_k=15)
+with tool_span("web_search", {"query": query, "max_results": 4}):
+    results = await web_search(query=query, max_results=4)
 
-with rerank_span(query="AMD power consumption", candidate_count=len(candidates)):
-    top_chunks = reranker.rerank(query, candidates, top_k=4)
+with embedding_span(model_name="BAAI/bge-small-en-v1.5", attributes={"session_id": session_id}) as span:
+    vectors = pipeline.embed_chunks_dense(texts)
+    record_embedding_batch(span, texts, vectors)
+
+with rag_retrieval_span(query=query, top_k=15, attributes={"session_id": session_id}):
+    candidates = retriever.retrieve(session_id=session_id, query=query, top_k=15)
+
+with rerank_span(query=query, candidate_count=len(candidates), top_k=4):
+    top_chunks = reranker.rerank(query=query, candidates=candidates, top_n=4)
 ```
 
 ---
 
-## 7. LLM-as-a-Judge with `phoenix.evals` (PRD Section 4)
+## 7. Tracing vs. Automated Evaluation (Phoenix + Ragas Separation)
 
-### What is LLM-as-a-Judge?
-In software engineering, deterministic functions are tested with `assert output == expected`.  
-In deep research, a report is an unstructured 2,000-word text document. You cannot use string equality.  
-**LLM-as-a-Judge** uses a capable frontier model (e.g., `gpt-4o-mini` or `claude-3-5-sonnet` via OpenRouter) to evaluate generated reports against strict rubrics.
+Early architecture drafts considered `phoenix.evals` for LLM-as-a-Judge scoring, but DeepSearch-Local cleanly separates **observability** from **evaluation**:
+- **Arize Phoenix (`telemetry/`):** Dedicated strictly to OpenTelemetry/OpenInference execution tracing, span latency profiling, 3D embedding visualization, and fail-open local debugging on port `6006`.
+- **Ragas (`eval/ragas_evaluator.py`):** Standardized evaluation engine (in `[dependency-groups] eval` in `pyproject.toml`) computing section-level and report-level Faithfulness, Answer Relevancy, Context Precision, Context Recall, Context Entity Recall, Factual Correctness, and Domain-Specific Rubrics.
 
 ```mermaid
 flowchart TD
-    Report["Generated Report (from 3B SLM)"] --> Judge["Judge Model (GPT-4o / Claude 3.5 Sonnet)"]
-    Sources["Retrieved Chunks from Qdrant"] --> Judge
-    Rubric["Grading Rubric:\n1. Faithfulness / Hallucination\n2. Citation Precision\n3. Outline Coverage"] --> Judge
-    
-    Judge --> Score["Structured Score: 0.0 to 1.0 + Detailed Explanation"]
-    Score --> PhoenixUI["Logged directly to Phoenix Trace UI (port 6006)"]
+    Agent[LangGraph Research Run] -.->|OpenInference Spans| Phoenix["Arize Phoenix (:6006)\nTracing, Latency, Embeddings"]
+    Agent -->|Captured Reports & Section Contexts| Ragas["Ragas Suite (eval/ragas_evaluator.py)\nFaithfulness, Relevancy, Context Precision"]
 ```
 
-### Why we do NOT need Ragas
-Historically, developers used Ragas to compute RAG metrics. However, **`phoenix.evals` provides the exact same evaluators natively**, with significant benefits:
-1. **Unified Dashboard:** Scores and explanations attach directly to the execution trace inside Phoenix.
-2. **Built-in Reasoning:** The judge explains *why* a passage passed or failed.
-3. **No Redundant Dependencies:** Completely eliminates `ragas` and `datasets` from `pyproject.toml`.
-
-### The Core Evaluators in `phoenix.evals`
-
-```python
-from phoenix.evals import (
-    HALLUCINATION_PROMPT_TEMPLATE,
-    QA_PROMPT_TEMPLATE,
-    OpenAIModel,
-    run_evals,
-)
-
-# 1. Connect to trace dataset collected in Phoenix
-traces_df = px.Client().get_spans_dataframe()
-
-# 2. Configure judge model via OpenRouter / OpenAI
-judge_model = OpenAIModel(
-    model="gpt-4o-mini",
-    api_key="...",
-    base_url="https://openrouter.ai/api/v1",
-)
-
-# 3. Execute automated hallucination evaluation
-eval_results = run_evals(
-    dataframe=traces_df,
-    evaluators=[HALLUCINATION_PROMPT_TEMPLATE, QA_PROMPT_TEMPLATE],
-    provide_explanation=True,
-    model=judge_model,
-)
-
-# 4. Attach scores directly back into the Phoenix dashboard
-px.Client().log_evaluations(eval_results)
-```
-
-### Why our Local 3B Model Cannot Be Its Own Judge
+Why keep our local 3B model out of the Judge role?
 * **Self-Preference Bias:** Small models systematically rate their own outputs as high quality, even when factual errors exist.
-* **Reasoning Ceiling:** Fact-checking a 2,000-word draft against 15 disparate technical chunks requires cross-document reasoning that 3B parameter models cannot perform reliably.
-* **Golden Rule of Evaluation:** The judge must always be significantly smarter and larger than the model being evaluated.
+* **Reasoning Ceiling:** Fact-checking a multi-section draft against retrieved chunks requires cross-document reasoning handled by cloud Judge LLMs (`RWTH-GPT` $\to$ `Gemini` $\to$ `OpenRouter` in `eval/ragas_adapters.py`). See [ragas_jargon_explainer.md](file:///home/elson/Files/DeepSearchLocal/eval/ragas_jargon_explainer.md) for full details.
 
 ---
 
 ## 8. Direct Trace Deep-Linking (UI Integration)
 
-A core requirement of PRD Section 3.7 is that the user in the Next.js web dashboard can click a button: **"View Trace"** to inspect the live execution graph:
+A core requirement of PRD Section 3.7 is that the user in the Next.js / Tauri workbench can click **"View Execution Trace"** to inspect the live trace graph. `TelemetryManager.get_trace_url()` resolves the Relay global `project_id` so the URL lands directly on the trace inside the `deepsearch-local` project:
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant UI as Next.js Dashboard
+    participant UI as Next.js / Tauri Workbench
     participant API as FastAPI Orchestrator
     participant Agent as LangGraph Cyclic Machine
     participant Phoenix as Arize Phoenix (Port 6006)
 
-    UI->>API: POST /api/research { topic: "Quantum Computing" }
-    API->>Phoenix: Start Trace Session(session_id="a8f3b9c1")
-    Phoenix-->>API: trace_id = "tr_01J9...", trace_url = "http://localhost:6006/traces/tr_01J9..."
+    UI->>API: POST /api/research/stream { topic: "Quantum Computing" }
+    API->>Phoenix: research_trace_span(session_id="a8f3b9c1", topic=...)
+    Phoenix-->>API: trace_id = "019a...", trace_url = "http://127.0.0.1:6006/projects/{project_id}/traces/019a..."
     
-    API-->>UI: SSE Event: agent_status { trace_url: "http://localhost:6006/traces/tr_01J9...", node: "planner" }
-    Note over UI: Dashboard displays clickable "View Execution Trace ↗" badge
+    API-->>UI: SSE Event: agent_status { trace_id: "019a...", trace_url: "...", node: "start" }
+    Note over UI: TopBar enables clickable Phoenix Trace link (or Tauri open_phoenix_window)
 
-    API->>Agent: ainvoke(state)
-    Agent->>Phoenix: Emits spans, tokens, tool inputs, latency in background
-    API-->>UI: SSE Events: tokens, citations, completion
+    API->>Agent: graph.astream(initial_state)
+    Agent->>Phoenix: Emits LangChain + custom tool/RAG/embedding spans
+    API-->>UI: SSE Events: token, chunk_preview, citation_map, done
 ```
 
 ---
@@ -278,10 +250,10 @@ sequenceDiagram
 
 | Term | Plain English Meaning | Location in DeepSearch-Local |
 | :--- | :--- | :--- |
-| **Trace** | The complete recorded journey of one research session from user prompt to final report. | Generated in `api/routes/research.py`. |
-| **Span** | A single timed chapter within a trace (e.g. planner node, vector search, or LLM call). | Handled by `openinference` and `telemetry/spans.py`. |
-| **Arize Phoenix** | Lightweight AI observability engine running in Python on port 6006 with local SQLite storage. | Managed by `telemetry/manager.py`. |
-| **Ragas** | Standardized RAG & synthesis evaluation framework (replacing Phoenix Evals). | Located in `eval/ragas_evaluator.py`. |
-| **OpenInference** | The open industry standard for naming LLM attributes (prompts, completions, tokens) in OTel. | Implemented via `openinference-instrumentation-langchain`. |
-| **LLM-as-a-Judge** | Using a frontier model (e.g. GPT-4o-mini) to automatically grade report quality against sources. | Executed during Phase 6 benchmarking. |
-| **Fail-Open** | Designing telemetry so that if Phoenix is stopped, agent research continues at 100% speed. | Implemented in `TelemetryManager` exception handlers. |
+| **Trace** | The complete recorded journey of one research session from user prompt to final report. | Created via `research_trace_span()` in `api/routes/research.py`. |
+| **Span** | A single timed block within a trace (tool call, embedding, hybrid search, rerank, or LLM call). | Handled by `openinference` and `telemetry/spans.py`. |
+| **Arize Phoenix** | Lightweight AI observability engine running in Python on port 6006 with local SQLite storage. | Managed by `TelemetryManager` (`telemetry/manager.py`). |
+| **Isolated `TracerProvider`** | Dedicated OTel provider (`set_global_tracer_provider=False`) scoping tracing away from `/health` polls. | Configured via `register_phoenix_tracer` in `telemetry/manager.py`. |
+| **Ragas** | Standardized RAG & synthesis evaluation framework (replacing `phoenix.evals`). | Located in `eval/ragas_evaluator.py`. |
+| **OpenInference** | Open industry standard for naming AI/LLM span attributes (`CHAIN`, `TOOL`, `RETRIEVER`, `RERANKER`, `EMBEDDING`). | Implemented via `openinference-instrumentation-langchain` and `telemetry/spans.py`. |
+| **Fail-Open** | Designing telemetry so that if Phoenix is disabled or stopped, agent research continues unaffected. | Implemented in `TelemetryManager` and `telemetry/spans.py`. |

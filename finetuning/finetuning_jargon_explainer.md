@@ -133,7 +133,7 @@ In standard block-wise quantization, weights are grouped into chunks of 64, with
 - **Net Memory Savings:** Saves **$0.373\text{ bits per parameter}$**, freeing $\approx 140\text{ MiB}$ of critical VRAM on a 3B model.
 
 ### Dequantization on the Fly
-During forward and backward passes, the 4-bit NF4 weights are dynamically dequantized into `bfloat16` registers on the fly, matrix-multiplied with activations, and instantly discarded. Gradients are accumulated strictly into the FP16 LoRA adapter matrices.
+During forward and backward passes, the 4-bit NF4 weights are dynamically dequantized into `bfloat16` registers on the fly (`bnb_4bit_compute_dtype: "bfloat16"`), matrix-multiplied with activations, and instantly discarded. Gradients are accumulated strictly into the `bfloat16` LoRA adapter matrices (`bf16: true` in `qlora_3b_rtx3050.yaml`).
 
 ---
 
@@ -146,7 +146,7 @@ flowchart TD
     subgraph VRAM_Management [RTX 3050 6GB VRAM Management]
         direction TB
         BaseWeights["NF4 Base Weights: ~1.8 GB"]
-        Adapters["LoRA Adapters (FP16): ~75 MB"]
+        Adapters["LoRA Adapters (BF16): ~75 MB"]
         Act["Activations (Gradient Checkpointing): ~1.2 GB"]
         PagedAdam["Paged AdamW (8-bit): ~150 MB"]
         
@@ -158,7 +158,7 @@ flowchart TD
 ```
 
 ### 1. `paged_adamw_8bit` (CUDA Unified Memory Paging)
-Standard optimizers allocate memory pools that remain permanently resident in GPU VRAM. When long sequence lengths (e.g. 1,024–4,096 tokens) cause transient activation peaks, the GPU runs out of memory.
+Standard optimizers allocate memory pools that remain permanently resident in GPU VRAM. When long sequence lengths (e.g. `1,024` safe RTX 3050 default in `qlora_3b_rtx3050.yaml`, or `2,048`–`4,096` via `--max_seq_length`) cause transient activation peaks, the GPU runs out of memory.
 
 `paged_adamw_8bit` leverages NVIDIA CUDA Unified Memory page tables:
 - When VRAM pressure approaches the 6 GB hardware threshold, CUDA automatically pages non-critical optimizer state pages out of GPU VRAM into host system RAM over the PCIe bus.
@@ -201,14 +201,17 @@ $$\mathcal{L} = -\frac{1}{N} \sum_{i=1}^{N} \log P(x_i \mid x_{<i})$$
 
 If trained naively, the model would be penalized for predicting the prompt text ("Research AMD Ryzen..."), forcing the 3B model to memorize input queries and system instructions rather than learning reasoning behavior.
 
-**Completion-Only Loss Masking** masks all prompt tokens by setting their target label to **`-100`** (the PyTorch `CrossEntropyLoss` ignore index):
+**Completion-Only Loss Masking** masks all prompt tokens by setting their target label to **`-100`** (the PyTorch `CrossEntropyLoss` ignore index) via the custom `ChatMLCompletionDataCollator` in `finetuning/dataset.py`:
 
 ```python
+from finetuning.dataset import ChatMLCompletionDataCollator
+
 # Delimiter identifying assistant response
 response_template = "<|im_start|>assistant\n"
-collator = DataCollatorForCompletionOnlyLM(
+collator = ChatMLCompletionDataCollator(
+    tokenizer=tokenizer,
     response_template=response_template,
-    tokenizer=tokenizer
+    max_length=max_seq_length,
 )
 ```
 
@@ -218,13 +221,13 @@ Labels:   [-100, -100] [-100, -100]  [-100]                  [ 4521, 8912, 12 ] 
 Loss:     [IGNORED   ] [IGNORED    ]  [IGNORED]               [COMPUTE GRADIENTS] [COMPUTE]
 ```
 
-Gradients are computed strictly on the assistant's structured outputs, forcing 100% of the adapter's expressive capacity to focus on tool schema precision, citation accuracy, and synthesis.
+Gradients are computed strictly on the assistant's structured outputs (including `<|im_end|>` so the model learns turn termination), forcing 100% of the adapter's expressive capacity to focus on tool schema precision, citation accuracy, and synthesis.
 
 ---
 
 ## 6. Synthetic Trajectory Distillation
 
-To train the 3B model to perform complex deep research, DeepSearch-Local synthesizes high-quality trajectories via OpenRouter using frontier models (`claude-3-5-sonnet`, `gpt-4o`).
+To train the 3B model to perform complex deep research, `finetuning/generate_synthetic_data.py` synthesizes validated ChatML trajectories across configurable cloud providers: **`openrouter`** (default `nvidia/nemotron-3-ultra-550b-a55b:free`), **`gemini`**, and **`rwthgpt`** (supporting `router` round-robin/task-specialized or `single` model strategies).
 
 The dataset is partitioned into 4 distinct behavioral distributions:
 
@@ -285,22 +288,31 @@ To run inside Ollama with a 4,096-token KV cache on an RTX 3050 (which leaves ~2
   - Non-critical feed-forward layers are quantized in 4-bit.
   - Retains 99.2% of unquantized FP16 perplexity while shrinking model size to **~2.0 GB**.
 
-### Ollama Serving Configuration (`Modelfile`)
-```dockerfile
-FROM ./deepsearch-3b-q4_k_m.gguf
+### Ollama Serving Configuration (`./Modelfile`)
+`merge_and_export.py` auto-generates `./Modelfile` pointing directly to the merged HuggingFace checkpoint (or exported `.gguf` file), enabling `ollama create deepsearch-3b -f Modelfile -q q4_k_m`:
 
-TEMPLATE """<|im_start|>system
+```dockerfile
+FROM ./models/deepsearch-slm-merged
+
+TEMPLATE """{{- if .Messages }}
+{{- range .Messages }}<|im_start|>{{ .Role }}
+{{ .Content }}<|im_end|>
+{{ end }}<|im_start|>assistant
+{{ else if .Prompt }}{{ if .System }}<|im_start|>system
 {{ .System }}<|im_end|>
-<|im_start|>user
+{{ end }}<|im_start|>user
 {{ .Prompt }}<|im_end|>
 <|im_start|>assistant
+{{ end -}}
 """
 
 PARAMETER num_ctx 4096
 PARAMETER temperature 0.2
-PARAMETER top_p 0.9
+PARAMETER top_p 0.95
 PARAMETER stop "<|im_end|>"
 PARAMETER stop "<|endoftext|>"
+
+SYSTEM """You are DeepSearch-Local, an expert autonomous deep research agent. You decompose queries, invoke tools with valid JSON arguments, ground facts in retrieved evidence with inline citations [^chunk_id], and identify research gaps."""
 ```
 
 ---

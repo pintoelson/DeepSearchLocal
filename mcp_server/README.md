@@ -66,25 +66,25 @@ In a deep research session executing 10 search queries and scraping 25 web pages
 
 ### The Unified Architecture
 To achieve both zero overhead and universal compatibility, we write the tools once as clean asynchronous Python functions in `mcp_server/tools/`:
-- `agent/nodes/search_scrape_node.py` imports and invokes the functions directly.
-- `mcp_server/server.py` wraps them in the Anthropic `mcp` SDK to expose a JSON-RPC interface.
+- `agent/nodes/search.py` imports and invokes the functions directly.
+- `mcp_server/server.py` wraps them in the Anthropic `mcp` SDK (`MCPServer`) to expose a JSON-RPC interface.
 
 ---
 
 ## 3. Search Resilience: Rate Limits, Exponential Backoff & Fallbacks
 
 ### The Rate Limit Challenge
-DuckDuckGo (`duckduckgo-search`) is an ideal zero-cost search provider because it requires no API keys and charges no recurring fees. However, DDG aggressively throttles IP addresses that issue rapid sequential search queries, returning HTTP 202 or rate-limit exceptions.
+DuckDuckGo (`ddgs`, using `"auto"` and `"duckduckgo"` backends) is an ideal zero-cost search provider because it requires no API keys and charges no recurring fees. However, DDG aggressively throttles IP addresses that issue rapid sequential search queries, returning HTTP 202/429 or rate-limit exceptions.
 
 ### Exponential Backoff with Jitter
-To prevent transient throttles from crashing the agent, the search engine retries failed requests using **truncated exponential backoff with full randomized jitter**:
+To prevent transient throttles from crashing the agent, `mcp_server/tools/search.py` retries failed requests using **exponential backoff with additive randomized jitter**:
 
-$$T_{\text{wait}} = B \times 2^{\text{attempt}} + \mathcal{U}(0, J)$$
+$$T_{\text{wait}} = B \times 2^{\text{attempt}} + \mathcal{U}(0.1, 0.5)$$
 
 where:
-- $B = 1.0\text{ s}$ (base backoff duration)
-- $\text{attempt} \in \{0, 1, 2\}$
-- $\mathcal{U}(0, J)$ is a uniform random variable with $J = 0.5\text{ s}$ (decorrelating simultaneous worker threads to avoid the "thundering herd" problem)
+- $B = 1.0\text{ s}$ (`base_backoff_sec`)
+- $\text{attempt} \in \{0, 1, 2\}$ (`max_retries = 3`)
+- $\mathcal{U}(0.1, 0.5)$ adds uniform random jitter in seconds to decorrelate retries and avoid the "thundering herd" problem.
 
 ```
 Attempt 1 (Immediate) ──► Fail (429/202)
@@ -99,10 +99,12 @@ Attempt 3 ───────────────► Fail (429/202)
 ```
 
 ### Dual Fallback Routing
-If DuckDuckGo fails all retry attempts:
+If DuckDuckGo fails all retry attempts (or 0 results survive relevance filtering):
 1. **Fallback 1: SearXNG**: If `SEARXNG_BASE_URL` is configured, routes the query to a local or self-hosted SearXNG meta-search engine.
 2. **Fallback 2: Tavily**: If `TAVILY_API_KEY` is configured, routes the query to the Tavily API.
 3. If neither fallback is configured or all fail, a structured `SearchBackendError` is raised.
+
+Every backend's results also pass through `sanitize_search_query()`, `is_junk_url()`, and `filter_relevant_results()` (`GENERIC_SEARCH_TERMS` distinctive-anchor filtering) so search portals, e-commerce noise, and off-topic SEO spam never enter scraping.
 
 ---
 
@@ -185,7 +187,7 @@ $$\text{Compression Ratio} = 1 - \frac{\text{Markdown Tokens}}{\text{Raw HTML To
 
 ### BeautifulSoup4 Fallback
 Certain dynamic web pages or non-standard HTML layouts cause Trafilatura's heuristic parser to return an empty string. Rather than discarding the page, our pipeline immediately falls back to `BeautifulSoup4`:
-1. Decomposes non-content tags: `<script>`, `<style>`, `<nav>`, `<header>`, `<footer>`, `<aside>`, `<form>`, `<noscript>`, `<svg>`.
+1. Decomposes non-content tags: `<script>`, `<style>`, `<nav>`, `<header>`, `<footer>`, `<aside>`, `<form>`, `<noscript>`, `<svg>`, `<button>`, `<iframe>`.
 2. Extracts structured text with whitespace normalization.
 3. Enforces a maximum character cap (`100,000` chars) and download size cap (`5 MB`) to prevent memory exhaustion and zip-bomb attacks.
 
@@ -227,7 +229,7 @@ To expose DeepSearch's tools to **Claude Desktop**, add the following configurat
 ## 7. Step-by-Step Hands-On Guide
 
 ### Step 1: Run the Automated Tool Test Suite
-Verify that all 21 tool tests (SSRF guards, DuckDuckGo search, backoff retries, BeautifulSoup fallbacks, and MCP schemas) pass:
+Verify that all 24 tool tests (SSRF guards, DuckDuckGo search, backoff retries, query sanitization, junk/generic-word filtering, BeautifulSoup fallbacks, and MCP schemas) pass:
 ```bash
 .venv/bin/pytest tests/test_tools.py -v
 ```

@@ -30,17 +30,17 @@ flowchart TD
     Dataset["eval/test_dataset.json<br/>(25 Topics + Expected Aspects)"] --> Harness["DeepSearchAgentHarness<br/>(Identical LangGraph Pipeline)"]
     Harness --> Capture["Captured Artifacts:<br/>1. final_report<br/>2. section drafts + per-section Top-4 chunks<br/>3. deduplicated retrieved corpus<br/>4. citation_map + wall-clock timing"]
 
-    Capture --> SectionEval["Section-Level Ragas<br/>(Each Section Draft vs Its Own Top-4 Chunks)"]
-    Capture --> ReportEval["Report-Level Ragas<br/>(Compiled Report vs Retrieved Corpus [+ Optional Reference])"]
-    Capture --> DetEval["Deterministic Agent Checks<br/>(Citation Precision, Outline Coverage, Tool JSON)"]
+    Capture --> SectionEval["Section-Level Ragas<br/>(Each Section Draft vs Its Top-12 Chunks)"]
+    Capture --> ProxyEval["Report Fields (Live=None | Mock=--no-ragas)<br/>(Report Metrics + Citation Proxies)"]
+    Capture --> DetEval["Deterministic Agent Checks<br/>(Citation Precision, Unique Citations, Tool JSON)"]
 
     subgraph Adapters ["eval/ragas_adapters.py"]
         Judge["Ragas Judge LLM (Cloud API)<br/>RWTH-GPT -> Gemini -> OpenRouter"]
         Embed["Ragas Embeddings (Local CPU)<br/>FastEmbed BAAI/bge-small-en-v1.5"]
     end
 
-    Judge & Embed --> SectionEval & ReportEval
-    SectionEval & ReportEval & DetEval --> Report["Scorecard & JSON/Markdown Report<br/>(eval/run_benchmark.py --mode agent)"]
+    Judge & Embed --> SectionEval
+    SectionEval & ProxyEval & DetEval --> Report["Scorecard & JSON/Markdown Report<br/>(eval/run_benchmark.py --mode agent)"]
 ```
 
 ---
@@ -52,13 +52,13 @@ Every Ragas evaluation call operates on up to **4 standardized fields**:
 | Ragas Field | Plain-English Meaning | Where It Comes From in DeepSearch-Local |
 | :--- | :--- | :--- |
 | **`user_input`** | The question or research prompt given to the system. | `topic` from `eval/test_dataset.json` (or `f"{topic}: {section_title}"` in section-level mode). |
-| **`retrieved_contexts`** | The list of evidence text strings retrieved by RAG before generation. | Top-4 `bge-reranker-base` chunks in `state.section_contexts[section]` (or deduplicated `state.evidence_chunks`). |
-| **`response`** | The text actually written by the model being evaluated. | Section draft from `synthesis_loop` or compiled `state.final_report`. |
-| **`reference`** *(optional)* | A gold-standard ideal answer used to measure completeness/recall. | Optional curated `reference` string in a custom dataset (omitted in `eval/test_dataset.json` and ignored when `--reference-free` is set). |
+| **`retrieved_contexts`** | The list of evidence text strings retrieved by RAG before generation. | Section-level: accumulated chunks in `state.section_contexts[section]` (cited chunks prioritized, truncated to `max_chunks=12`). Offline proxy path: deduplicated `state.evidence_chunks` (`max_chunks=6`, `max_chars=1800`). |
+| **`response`** | The text actually written by the model being evaluated. | Section draft from `synthesis_loop` (scored live) or compiled `state.final_report` (deterministic citation checks). |
+| **`reference`** *(optional)* | A gold-standard ideal answer used to evaluate offline proxy coverage. | Optional curated `reference` string in a custom dataset (omitted in `eval/test_dataset.json` and ignored when `--reference-free` is set). |
 
-### Reference-Free vs. Reference-Based Evaluation
-- **Reference-Free Metrics** (`Faithfulness`, `AnswerRelevancy`, `ContextPrecisionWithoutReference`, `DomainSpecificRubrics`) only need `user_input`, `retrieved_contexts`, and `response`. They are the default mode for `eval/test_dataset.json` and can be forced on any dataset with `--reference-free`.
-- **Reference-Based Metrics** (`ContextRecall`, `ContextEntityRecall`, `FactualCorrectness`) additionally require `reference`. They run automatically only when dataset items provide a verified `reference` and `--reference-free` is not passed.
+### Reference-Free Live Scoring vs. Offline Deterministic Proxies
+- **Active Live Ragas Metrics (Section-Level):** `Faithfulness`, `AnswerRelevancy`, and `ContextPrecisionWithoutReference` run per drafted section against `state.section_contexts[section]` using `user_input`, `retrieved_contexts`, and `response`. No gold `reference` is required.
+- **Whole-Report Fields & Offline Proxies (`--no-ragas` / `force_mock`):** Whole-report Ragas fields (`faithfulness`, `answer_relevancy`, `context_precision`, `context_recall`, `context_entity_recall`, `factual_correctness`, `aspect_critique_score`) intentionally remain `None` during live `--ragas` runs so multi-section reports are never penalized by 6-chunk whole-report truncation. Under `--no-ragas` / `force_mock`, deterministic offline citation/chunk-coverage proxies fill `faithfulness` / `context_precision` (and `context_recall` / `context_entity_recall` when a dataset supplies `reference`).
 
 ---
 
@@ -104,41 +104,30 @@ Measures whether useful, relevant chunks in `retrieved_contexts` appear **near t
 
 ---
 
-### 4. Context Recall ($CR \in [0, 1]$) — *Search & Ingestion Completeness*
-Measures how much of the ideal `reference` answer could actually be written using only `retrieved_contexts`. *(Requires `reference`)*.
-
-- **How Ragas Computes It:**
-  The Judge LLM decomposes `reference` into atomic sentences/claims and checks whether each claim is attributable to `retrieved_contexts`:
-  $$\text{Context Recall} = \frac{|\text{Reference Claims Attributable to Retrieved Contexts}|}{|\text{Total Claims in Gold Reference}|}$$
-- **Role in DeepSearch-Local:** Isolates retrieval failures from generation failures. If `Faithfulness` is `0.95` but `Context Recall` is `0.40`, the 3B SLM did not hallucinate—rather, `planner_node`, `search_scrape_node`, or `reflection_node` failed to fetch the missing web pages.
+### 4. Whole-Report Coverage & Citation Checks (Replacing Live Report-Level Recall)
+Passing an entire 2,000-word multi-section report alongside only 6 truncated whole-report chunks (`_truncate_contexts(..., max_chunks=6)`) would falsely flag later sections as unfaithful hallucinations. To avoid that confounding distortion:
+- Live `--ragas` evaluation scores every section individually via `aevaluate_section_samples` and combines `section_faithfulness`, `section_answer_relevancy`, and `section_context_precision` with deterministic whole-report citation auditing (`citation_precision`, `unique_citations`, `citation_diversity`, `unmatched_citations`, `chunk_coverage`).
+- The schema retains optional `context_recall` and `context_entity_recall` keys (set to `None` in live `--ragas` mode; populated deterministically only in `--no-ragas` mock mode when a `reference` string is supplied).
 
 ---
 
-### 5. Context Entity Recall ($CER \in [0, 1]$) & Domain-Specific Rubrics
-- **Context Entity Recall:** Extracts key named entities (technical specs, standards like `FIPS 203`, model names, percentages, years) from `reference` ($E_R$) and `retrieved_contexts` ($E_C$):
-  $$\text{Context Entity Recall} = \frac{|E_R \cap E_C|}{|E_R|}$$
-  Catches when recursive chunking or aggressive top-4 pruning drops critical numbers or entity names.
-- **Domain-Specific Rubrics (`DomainSpecificRubrics`):** Grades overall research rigor on a 1–5 rubric (normalized to $[0, 1]$ as `aspect_critique_score`) with written feedback explaining strengths and omissions.
-
----
-
-## 5. Dual-Granularity Evaluation: Section-Level vs. Report-Level
+## 5. Section-Level Granularity Rationale
 
 ```
 +-----------------------------------------------------------------------------+
-| WHY DUAL GRANULARITY MATTERS IN DEEPSEARCH-LOCAL                            |
+| WHY SECTION-LEVEL RAGAS MATTERS IN DEEPSEARCH-LOCAL                         |
 +-----------------------------------------------------------------------------+
-| synthesis_loop retrieves Top-4 chunks SEPARATELY for each outline section.  |
+| synthesis_loop retrieves Top-4 chunks SEPARATELY for each outline section   |
+| (retaining up to 12 unique chunks/section across reflection iterations).    |
 |                                                                             |
 |  1. Section-Level Ragas (state.section_contexts[title] vs section_draft)    |
-|     - Tests each section against ONLY the 4 chunks it actually saw.         |
+|     - Tests each section against ONLY the chunks it actually saw.           |
 |     - Prevents Section 1 chunks from looking like "noise" during Section 4  |
-|       Context Precision scoring.                                            |
+|       Context Precision scoring and avoids 6-chunk report truncation.       |
 |                                                                             |
-|  2. Report-Level Ragas (final_report vs retrieved_corpus + gold reference)  |
-|     - Tests the compiled dossier end-to-end after Two-Pass Citations.       |
-|     - Scores global Faithfulness, Answer Relevancy, Context Recall, and     |
-|       Context Entity Recall.                                                |
+|  2. Deterministic Report Audit (final_report + citation_map + chunks)       |
+|     - Verifies compiled [1], [2] markers and flags leftover [^tag] orphans. |
+|     - Measures citation_precision, unique_citations, citation_diversity.   |
 +-----------------------------------------------------------------------------+
 ```
 
@@ -147,7 +136,7 @@ Measures how much of the ideal `reference` answer could actually be written usin
 ## 6. Hardware & Resource Isolation (Protecting the 6 GB RTX 3050)
 
 Running an LLM Judge locally on the RTX 3050 alongside the 3B SLM would overflow 6 GB VRAM and bias the benchmark (a 3B model grading itself). DeepSearch-Local enforces strict separation in `eval/ragas_adapters.py`:
-- **Ragas Judge LLM → Cloud API (`AsyncOpenAI` via `ragas.llms.llm_factory`):** Uses your configured `.env` provider cascade (`RWTH-GPT` → `Gemini` → `OpenRouter`) with zero local GPU/RAM footprint.
+- **Ragas Judge LLM → Cloud API (`AsyncOpenAI` via `ragas.llms.llm_factory`):** Uses your configured `.env` provider cascade (`RWTH-GPT` $\to$ `Gemini` $\to$ `OpenRouter`, with optional `ollama` override via `--judge-provider ollama`) with zero local GPU/RAM footprint.
 - **Ragas Embeddings → Local CPU ONNX (`FastEmbedRagasEmbeddings`):** Wraps `rag.embeddings.CPUEmbeddingPipeline` (`BAAI/bge-small-en-v1.5`, 384 dims) directly inside `BaseRagasEmbedding`, reusing the exact CPU FastEmbed model already loaded by the RAG engine—**0 MB GPU VRAM** and **0 duplicate RAM**.
 
 ---
@@ -157,7 +146,7 @@ Running an LLM Judge locally on the RTX 3050 alongside the 3B SLM would overflow
 | Module Path | Implementation Status | Responsibility |
 | :--- | :--- | :--- |
 | `eval/ragas_adapters.py` | **Implemented** | Multi-tier Judge LLM factory (`RWTH-GPT` / `Gemini` / `OpenRouter`) + CPU `FastEmbedRagasEmbeddings`. |
-| `eval/ragas_evaluator.py` | **Implemented** | Native `ragas.metrics.collections` engine (`Faithfulness`, `AnswerRelevancy`, `ContextPrecisionWithoutReference`, `ContextRecall`, `ContextEntityRecall`, `FactualCorrectness`, `DomainSpecificRubrics`) + deterministic citation/outline checks + offline mock mode. |
+| `eval/ragas_evaluator.py` | **Implemented** | Section-level `ragas.metrics.collections` engine (`Faithfulness`, `AnswerRelevancy`, `ContextPrecisionWithoutReference`) + deterministic citation precision/diversity checks + `--no-ragas` offline proxy mode. |
 | `eval/agent_harness.py` | **Implemented** | Executes identical `build_research_graph()` across model targets (`ollama`, `openrouter`, `rwth-gpt`, `gemini`, `mock`) and captures `section_contexts` + `final_report`. |
 | `eval/test_dataset.json` | **Implemented** | 25 cross-domain reference-free research benchmark topics with `expected_key_aspects`. |
 | `eval/run_benchmark.py` | **Implemented** | CLI supporting `--mode tasks` (single-turn) and `--mode agent` (Section 4.x Ragas suite, including `--reference-free`). |
@@ -174,8 +163,8 @@ Running an LLM Judge locally on the RTX 3050 alongside the 3B SLM would overflow
 | **Faithfulness** | Fraction of claims in the generated output directly supported by retrieved chunks. | Primary hallucination detector across sections and final reports. |
 | **Answer Relevancy** | Cosine similarity between original query and questions reverse-engineered from the answer. | Catches off-topic drift, fluff, or missed prompt intent. |
 | **Context Precision** | Rank-weighted fraction of retrieved chunks that are genuinely useful. | Validates Qdrant Hybrid RRF + CPU `bge-reranker-base` ranking quality. |
-| **Context Recall** | Fraction of gold reference claims present in the retrieved chunks. | Measures whether web search + reflection found all needed facts. |
-| **Context Entity Recall** | Overlap of named entities (specs, numbers, standards) between gold reference and chunks. | Ensures chunking/reranking preserves exact technical identifiers. |
-| **Dual-Granularity Eval** | Scoring both individual section drafts (Top-4 chunks) and the compiled final report. | Aligns evaluation accurately with DeepSearch-Local's per-section `synthesis_loop`. |
+| **Context Recall (Mock Proxy)** | Offline proxy (`chunk_coverage`) when `reference` is passed under `--no-ragas`. | Schema compatibility field (`None` in live `--ragas` mode). |
+| **Unique Citations & Diversity** | Count of unique verified cited sources and `min(unique / 5.0, 1.0)` score. | Deterministic indicator replacing brittle outline coverage checks. |
+| **Section-Level Ragas** | Scoring individual section drafts against their `section_contexts` chunks (up to 12). | Aligns evaluation accurately with `synthesis_loop` and avoids 6-chunk truncation. |
 | **Reference-Free Metric** | Metric requiring no pre-written gold answer (`Faithfulness`, `AnswerRelevancy`, `ContextPrecision`). | Allows Ragas scoring on any live, ad-hoc user research prompt. |
 | **BaseRagasEmbedding** | Ragas v0.4 embedding interface wrapped around `CPUEmbeddingPipeline`. | Runs `bge-small-en-v1.5` on CPU ONNX Runtime with zero GPU VRAM cost. |

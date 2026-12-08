@@ -61,7 +61,7 @@ flowchart TD
     subgraph Evaluation_Plane [Standardized Agent Benchmark Suite]
         AgentHarness[Identical DeepSearch Agent Harness]
         RagasEval[Ragas Evaluation Engine - Cloud LLM Judge + CPU Embeddings]
-        DetEval[Deterministic Agent Metrics - Citations, Outline & Tool Syntax]
+        DetEval[Deterministic Agent Metrics - Citations, Diversity & Tool Syntax]
     end
     AgentHarness --> RagasEval
     AgentHarness --> DetEval
@@ -99,7 +99,7 @@ flowchart TD
 
 * **Execution Model:** Internal LangGraph nodes execute tools **natively in-process** using Python functions for zero-overhead, deterministic execution. A standalone Anthropic MCP JSON-RPC server is also provided to expose the same tools to external clients (e.g., Claude Desktop, Cursor).
 * **Search Backend:**
-  * Primary: DuckDuckGo search library (`duckduckgo-search`) with retry logic and exponential backoff to handle rate limits.
+  * Primary: DuckDuckGo search library (`ddgs`) with retry logic, exponential backoff, query sanitization, and junk/relevance filtering.
   * Fallback: Self-hosted SearXNG instance or Tavily API fallback to prevent complete research pipeline stalls upon DDG IP rate limiting.
 * **Scraper Engine:**
   * Async HTTP client (`httpx` + `trafilatura` / `BeautifulSoup4`) extracting clean markdown, removing HTML scripts, styles, headers, and navigation menus.
@@ -117,7 +117,7 @@ flowchart TD
 * **Dense Embedding Model:** `BAAI/bge-small-en-v1.5` (dense embeddings, 384 dimensions, executed on CPU via `fastembed` or ONNX).
 * **Sparse Lexical Search:** Qdrant native sparse vectors with built-in BM25 tokenization.
 * **Hybrid Fusion:** Qdrant server-side Prefetch and Reciprocal Rank Fusion (RRF, $k=60$) or Distribution-Based Score Fusion directly within the database engine, eliminating custom in-memory BM25 indexing in Python.
-* **Text Chunking:** Deterministic recursive character chunking (512 tokens with 64-token overlap) with heading metadata tagging (avoiding the quadratic sentence-embedding latency of local semantic chunking).
+* **Text Chunking:** Deterministic recursive character chunking (512 tokens with 64-token overlap, counting via lazy CPU `AutoTokenizer` with `len // 4` fallback) with heading metadata tagging (avoiding the quadratic sentence-embedding latency of local semantic chunking).
 * **Re-Ranking:** Lightweight cross-encoder (`BAAI/bge-reranker-base`) executed on CPU, evaluating the top-15 fused chunks down to the top-4 most semantically and lexically relevant passages.
 
 #### 3.4. Agent Orchestration: LangGraph Cyclic State Machine
@@ -127,49 +127,60 @@ flowchart TD
 
   ```python
   import operator
-  from typing import Annotated, Any, Dict, List, Optional
+  import uuid
+  from typing import Annotated, Any
   from pydantic import BaseModel, Field
 
   class ResearchState(BaseModel):
+      session_id: str = Field(default_factory=lambda: uuid.uuid4().hex[:8])
       research_topic: str
-      outline: List[str] = Field(default_factory=list)
-      search_queries: Annotated[List[str], operator.add] = Field(default_factory=list)
-      scraped_urls: Annotated[List[str], operator.add] = Field(default_factory=list)
-      evidence_chunks: Annotated[List[Dict[str, Any]], operator.add] = Field(default_factory=list)
-      sections: Dict[str, str] = Field(default_factory=dict)
-      sections_to_revise: List[str] = Field(default_factory=list)
-      unresolved_gaps: List[str] = Field(default_factory=list)
+      outline: list[str] = Field(default_factory=list)
+      search_queries: Annotated[list[str], operator.add] = Field(default_factory=list)
+      executed_queries: Annotated[list[str], operator.add] = Field(default_factory=list)
+      scraped_urls: Annotated[set[str], merge_url_sets] = Field(default_factory=set)
+      evidence_chunks: Annotated[list[dict[str, Any]], operator.add] = Field(default_factory=list)
+      section_contexts: Annotated[dict[str, list[dict[str, Any]]], merge_section_contexts] = Field(
+          default_factory=dict
+      )
+      raw_documents: list[dict[str, Any]] = Field(default_factory=list)
+      sections: dict[str, str] = Field(default_factory=dict)
+      sections_to_revise: list[str] = Field(default_factory=list)
+      unresolved_gaps: list[str] = Field(default_factory=list)
       iteration_count: int = 0
       max_iterations: int = 2
-      final_report: Optional[str] = None
+      final_report: str | None = None
+      citation_map: dict[str, dict[str, str]] = Field(default_factory=dict)
+      retain_collection: bool = False
   ```
 
 * **Graph Topology:**
   1. `planner_node`: Generates structured multi-section outline and initial search queries.
-  2. `search_scrape_node`: Executes search and scraping tools, deduplicating against `scraped_urls`.
-  3. `ingestion_node`: Splits text via recursive chunking, generates embeddings on CPU, and indexes chunks into the ephemeral Qdrant collection.
-  4. `synthesis_loop`: Iteratively drafts sections against the outline. For each section, retrieves top-4 hybrid chunks, prompting the SLM to write cited section text using temporary chunk IDs (`[^chunk_hash]`).
-  5. `reflection_node`: Audits drafts against the outline. If information gaps exist and `iteration_count < max_iterations`:
+  2. `search_scrape_node`: Executes unexecuted search queries and scraping tools, deduplicating against `scraped_urls`.
+  3. `ingestion_node`: Splits text via recursive Markdown chunking, generates embeddings on CPU, and indexes chunks into the ephemeral Qdrant collection (`session_{timestamp}_{session_id}`).
+  4. `synthesis_loop`: Iteratively drafts sections against the outline. For each section, retrieves top-4 reranked hybrid chunks, prompting the SLM to write cited section text using temporary chunk IDs (`[^chunk_id]`).
+  5. `reflection_node`: Audits drafts against the outline. If `current_iter < max_iterations` and gaps exist:
      * Identifies missing facts.
      * Sets `sections_to_revise` with specific section names.
-     * Increments `iteration_count`.
-     * Routes back to `search_scrape_node` with targeted queries.
+     * Increments `iteration_count` (`next_iter`) and appends `follow_up_queries`.
+     * Conditional edge `should_continue_research` routes back to `"search_scrape"` if `sections_to_revise` is non-empty and `iteration_count <= max_iterations`.
 
      Otherwise, routes to `compiler_node`.
-  6. `compiler_node`: Consolidates all sections, normalizes temporary citation hashes into sequential numerical markers (`[1]`, `[2]`), generates the unified bibliography with source URLs and titles, and produces `final_report`.
+  6. `compiler_node`: Consolidates all sections, normalizes temporary citation hashes into sequential numerical markers (`[1]`, `[2]`), generates the unified bibliography with source URLs and titles, populates `final_report` and `citation_map`, and drops the ephemeral collection unless `retain_collection=True`.
 
 #### 3.5. Local Serving & Inference Engine
 
 * **Primary Engine: Ollama / `llama.cpp`:**
-  * Merged model weights + LoRA adapter exported to 4-bit (`Q4_K_M`) GGUF via `llama.cpp`.
-  * Served locally via Ollama with `PARAMETER num_ctx 4096` and `PARAMETER stop ["<|im_end|>", "<|endoftext|>"]`.
+  * Merged model weights + LoRA adapter exported to 4-bit (`Q4_K_M`) GGUF via `llama.cpp` / Ollama.
+  * Served locally via Ollama with `PARAMETER num_ctx 4096`, `PARAMETER stop "<|im_end|>"`, and `PARAMETER stop "<|endoftext|>"`.
   * Total runtime VRAM consumption: **~2.8 GB to 3.2 GB** (including 4,096-token KV cache), operating well within the 6 GB hardware limit.
 * **Secondary / Server Engine (Optional):** vLLM is supported as an optional deployment path strictly for high-VRAM headless environments ($\ge 16$ GB VRAM).
-* **API Client:** OpenAI-compatible client wrapper in FastAPI (`/v1/chat/completions`).
-* **Streaming Protocol:** Two-channel Server-Sent Events (SSE) streaming to the Next.js UI:
-  * `event: token`: Raw generation tokens for live typing.
-  * `event: agent_status`: JSON payloads reporting current node, search queries, URLs scraped, and iteration progress.
-  * `event: citation_map`: Structured JSON mapping temporary chunk IDs and numerical citations (`[1]`) to source metadata (URL, title, quoted passage).
+* **API Client:** Runtime LangGraph execution uses [`agent/llm.py`](agent/llm.py) (`AgentLLM`) supporting Ollama, OpenAI-compatible (`/v1/chat/completions`), and Anthropic (`/v1/messages`); [`api/llm_client.py`](api/llm_client.py) (`LocalLLMClient`) provides a standalone OpenAI-normalizing Ollama/vLLM async utility.
+* **Streaming Protocol:** Multi-channel Server-Sent Events (SSE) streaming to the Next.js / Tauri workbench (`api/routes/research.py`):
+  * `event: token`: Node-tagged generation tokens (`token`, `node`, `section`, `iteration`, `is_revision`, optional `replace`).
+  * `event: agent_status`: JSON payloads reporting current node, phase, search queries, URLs scraped, outline, iteration progress, and Phoenix trace deep-link.
+  * `event: chunk_preview`: Top-4 reranked chunks per section for live `[^chunk_id]` popover previews before compilation.
+  * `event: citation_map`: Structured JSON mapping compiled numerical citations (`"1"`, `"2"`) to source metadata (number, title, URL, `chunk_id`, quoted snippet).
+  * `event: done` & `event: error`: Final session summary/persisted dossier metadata or error diagnostics.
 
 #### 3.6. LLM Observability & Tracing (LLMOps)
 
@@ -193,7 +204,7 @@ flowchart TD
   * **Document Viewer:** Real-time markdown rendering with KaTeX math and tables.
   * **Interactive Citations:** Numbered citation pills (`[1]`) that trigger interactive popovers displaying source URL, title, and exact quoted snippet (populated dynamically from the SSE `citation_map` stream).
   * **Export Suite:** One-click "Export to Markdown" and "Print/Export to PDF".
-  * **Trace Link:** Direct hyperlink to the specific Phoenix execution trace (`http://localhost:6006/traces/{trace_id}`).
+  * **Trace Link:** Direct hyperlink to the specific Phoenix execution trace (`http://127.0.0.1:6006/projects/{project_id}/traces/{trace_id}`).
 
 ---
 
@@ -214,25 +225,20 @@ To validate the research hypothesis without confounding variables, the automated
 An external frontier judge model evaluates agent outputs using the **Ragas (Retrieval Augmented Generation Assessment)** framework paired with lightweight deterministic Python checks:
 * **Ragas Judge LLM:** Reuses the configured multi-tier cloud judge stack (`RWTH-GPT` OpenAI-compatible primary → `Gemini` fallback → `OpenRouter` fallback) via a custom Ragas LLM adapter.
 * **Ragas Embeddings:** Wraps the local CPU-offloaded `BAAI/bge-small-en-v1.5` (`FastEmbed` / ONNX Runtime) pipeline (`CPUEmbeddingPipeline`), requiring zero extra RAM and zero GPU VRAM.
-* **Dual-Granularity Assessment:**
-  1. **Section-Level Ragas:** Evaluates each drafted section against its exact Top-4 reranked Qdrant chunks from `synthesis_loop`, avoiding cross-section noise in `Context Precision` and `Faithfulness`.
-  2. **Report-Level Ragas:** Evaluates the compiled `final_report` against the deduplicated retrieved corpus and gold-standard `reference` answers in `eval/test_dataset.json`.
-* **Hybrid Ground-Truth Mode:** Reference-free Ragas metrics execute on any live or ad-hoc research topic, while reference-based Ragas metrics (`Context Recall`, `Context Entity Recall`, `Factual Correctness`) execute against the 25-topic benchmark dataset containing curated/distilled gold `reference` answers.
+* **Section-Level Ragas Assessment:** Evaluates each drafted section against its accumulated Qdrant chunks in `state.section_contexts` (up to 12 chunks/section, cited chunks prioritized), avoiding cross-section noise and whole-report 6-chunk truncation distortion in `Faithfulness`, `AnswerRelevancy`, and `ContextPrecisionWithoutReference`.
+* **Reference-Free Default & Offline Proxies:** `eval/test_dataset.json` contains 25 reference-free topics with `expected_key_aspects`. In live `--ragas` mode, whole-report `faithfulness`, `context_recall`, `context_entity_recall`, `factual_correctness`, and `aspect_critique_score` fields stay `None`; under `--no-ragas` / mock mode, deterministic citation precision and chunk-coverage proxies fill baseline fields.
 
 #### 4.2. Evaluated Metrics Specification
 
-##### A. Ragas Metrics (Semantic RAG & Synthesis Quality)
-1. **Faithfulness ($F \in [0, 1]$):** Decomposes generated section drafts and the final report into atomic factual claims and verifies each claim against the retrieved Qdrant context passages (detecting hallucinations).
-2. **Response Relevancy / Answer Relevance:** Measures how directly the synthesized report addresses the research prompt via reverse-question cosine similarity using CPU `bge-small-en-v1.5` embeddings, penalizing off-topic or evasive output.
-3. **Context Precision (Reference-Free & Reference-Based):** Measures whether truly relevant chunks retrieved from Qdrant and `bge-reranker-base` are ranked at the top of the Top-4 evidence window rather than buried beneath noise.
-4. **Context Recall (Reference-Based):** Measures the proportion of claims in the gold `reference` answer attributable to the retrieved Qdrant passages, auditing search and ingestion completeness across reflection loops.
-5. **Context Entity Recall & Aspect Critique:** Audits retention of specialized domain entities (e.g., hardware specs, chemical formulas, benchmark numbers) and domain-specific quality criteria across iterative retrieval and reflection cycles.
+##### A. Section-Level Ragas Metrics (Semantic RAG & Synthesis Quality)
+1. **Section Faithfulness ($F \in [0, 1]$):** Decomposes each generated section draft into atomic factual claims and verifies each claim against that section's `section_contexts` passages (detecting hallucinations).
+2. **Section Answer Relevancy ($R \in [0, 1]$):** Measures how directly each section draft addresses `{topic}: {section_title}` via reverse-question cosine similarity using CPU `bge-small-en-v1.5` embeddings, penalizing off-topic or evasive output.
+3. **Section Context Precision ($CP \in [0, 1]$):** Measures whether truly relevant chunks retrieved from Qdrant and `bge-reranker-base` are ranked at the top of each section's evidence window rather than buried beneath noise.
 
 ##### B. Deterministic Agent Trajectory & Systems Metrics
-1. **Citation Precision & Chunk Coverage:** Deterministic verification that inline `[^chunk_id]` tags and compiled `[X]` references resolve cleanly to retrieved evidence chunks without orphan or fabricated citations.
-2. **Outline Coverage:** Percentage of planned outline sub-topics substantively addressed in the compiled final report.
-3. **Tool Execution Success Rate:** Percentage of generated tool calls (`web_search`, `fetch_page_markdown`) conforming 100% to valid JSON schema on the first pass.
-4. **Inference Latency & Total Compute Cost:** End-to-end wall-clock runtime, token throughput ($\text{tok/s}$), and total API compute cost per research report (\$0.00 for local SLM).
+1. **Citation Precision, Unique Citations, Diversity & Chunk Coverage:** Deterministic verification that inline `[^chunk_id]` tags and compiled `[X]` references resolve cleanly to retrieved evidence chunks—penalizing leftover unmatched `[^tag]` orphans—paired with `unique_citations` and `citation_diversity` (`min(unique / 5.0, 1.0)`).
+2. **Tool Execution Success Rate & Query Diversity (`--mode tasks`):** Percentage of generated tool calls (`web_search`, `fetch_page_markdown`) conforming 100% to valid JSON schema on the first pass, plus pairwise Jaccard query diversity.
+3. **Inference Latency & Total Compute Cost:** End-to-end wall-clock runtime, token throughput ($\text{tok/s}$), and total API compute cost per research report (\$0.00 for local SLM).
 
 ---
 
@@ -241,57 +247,86 @@ An external frontier judge model evaluates agent outputs using the **Ragas (Retr
 ```text
 deepsearch-local/
 ├── docker-compose.yml              # Orchestrates Qdrant vector database
+├── pyproject.toml                  # Python dependencies & uv dependency groups
+├── Modelfile                       # Ollama Modelfile for merged deepsearch-3b SLM
 ├── README.md                       # Architecture diagram, benchmark results, setup guide
+├── future_works.md                 # Roadmap for multi-agent evolution
 ├── .env.example                    # Environment variables (endpoints, fallbacks)
 │
 ├── agent/                          # LangGraph State Machine
 │   ├── __init__.py
 │   ├── graph.py                    # Cyclic state graph topology & conditional routing
 │   ├── state.py                    # Pydantic state definition with Annotated reducers
+│   ├── llm.py                      # Unified Ollama / OpenAI-compatible / Anthropic client
 │   ├── nodes/                      # Planner, Search, Ingest, Synth (loop), Reflection, Compiler
-│   └── prompts/                    # System prompts & structured tool templates
+│   ├── prompts/                    # System prompts & structured tool templates
+│   └── agent_jargon_explainer.md   # Deep-dive guide for LangGraph, state & Two-Pass Citations
 │
 ├── telemetry/                      # Arize Phoenix Telemetry & Observability
 │   ├── __init__.py
 │   ├── manager.py                  # Phoenix app lifecycle & OpenInference instrumentor
-│   └── spans.py                    # Context managers for custom tool & RAG spans
+│   ├── spans.py                    # Context managers for tool, RAG, rerank & embedding spans
+│   └── llmops_jargon_explainer.md  # Deep-dive guide for OpenTelemetry, OpenInference & Phoenix
 │
 ├── mcp_server/                     # Standalone Model Context Protocol Server (External Interop)
 │   ├── __init__.py
 │   ├── server.py                   # JSON-RPC MCP server
-│   └── tools/                      # DuckDuckGo/SearXNG search & SSRF-guarded scraper
+│   ├── tools/                      # DuckDuckGo/SearXNG/Tavily search & SSRF-guarded scraper
+│   └── mcp_server_jargon_explainer.md # Deep-dive guide for MCP, SSRF & search resilience
 │
 ├── rag/                            # Dynamic Hybrid RAG Pipeline (CPU Offloaded)
 │   ├── __init__.py
+│   ├── chunking.py                 # Recursive Markdown chunker with heading breadcrumbs
+│   ├── embeddings.py               # CPU FastEmbed dense + sparse BM25 pipeline
+│   ├── models.py                   # DocumentChunk & ScoredChunk Pydantic models
 │   ├── vector_store.py             # Qdrant client & ephemeral collection manager
 │   ├── hybrid_retriever.py         # Native Qdrant dense + sparse search with server-side RRF
-│   └── reranker.py                 # CPU-optimized cross-encoder reranking wrapper
+│   ├── reranker.py                 # CPU-optimized cross-encoder reranking wrapper
+│   └── rag_jargon_explainer.md     # Deep-dive guide for Hybrid RAG, BM25, RRF & FastEmbed
 │
 ├── finetuning/                     # Local QLoRA Pipeline (RTX 3050 6GB)
-│   ├── generate_synthetic_data.py  # OpenRouter synthetic trajectory generator (3,000-5,000 samples)
-│   ├── train_qlora.py              # 4-bit PEFT / TRL training script (4096 context, paged AdamW)
-│   ├── merge_and_export.py         # Adapter merge & GGUF conversion script
-│   └── configs/                    # Training arguments & LoRA hyperparameters
+│   ├── dataset.py                  # ChatML validation & completion-only loss collator
+│   ├── generate_synthetic_data.py  # OpenRouter / Gemini / RWTH-GPT trajectory generator
+│   ├── train_qlora.py              # 4-bit PEFT / TRL training script (paged AdamW)
+│   ├── merge_and_export.py         # Adapter merge, GGUF conversion & Modelfile generator
+│   ├── configs/                    # Training arguments & seed topic taxonomy
+│   └── finetuning_jargon_explainer.md # Deep-dive guide for LoRA, NF4, QLoRA & GGUF export
 │
 ├── api/                            # FastAPI Server
 │   ├── __init__.py
-│   ├── main.py                     # Entrypoint & CORS configuration
-│   ├── routes/                     # Research endpoints & multi-channel SSE streaming
-│   └── llm_client.py               # Standardized Ollama / OpenAI-compatible client
+│   ├── main.py                     # Entrypoint, lifespan, /health probe & CORS configuration
+│   ├── service_manager.py          # Non-blocking Ollama / Qdrant / Phoenix lifecycle manager
+│   ├── session_store.py            # Atomic JSON research session persistence
+│   ├── routes/                     # Research SSE stream, models, sessions & services routes
+│   ├── llm_client.py               # Dual-engine Ollama / vLLM async client
+│   └── api_jargon_explainer.md     # Deep-dive guide for FastAPI, SSE & async concurrency
 │
 ├── eval/                           # Benchmark & Validation Suite
-│   ├── run_benchmark.py            # Automated test runner across single-turn tasks & full agent harness
-│   ├── agent_harness.py            # End-to-end LangGraph agent runner capturing per-section & report contexts
-│   ├── test_dataset.json           # 25 complex research benchmark prompts with gold reference answers
-│   ├── ragas_adapters.py           # Ragas LLM judge (RWTH-GPT/Gemini/OpenRouter) & CPU FastEmbed adapters
-│   ├── ragas_evaluator.py          # Native Ragas evaluator (section-level & report-level RAG triad metrics)
+│   ├── run_benchmark.py            # Automated runner across --mode tasks & --mode agent
+│   ├── agent_harness.py            # End-to-end LangGraph agent runner capturing section/report contexts
+│   ├── test_dataset.json           # 25 cross-domain research benchmark prompts
+│   ├── test_dataset_tasks.jsonl    # 20 single-turn capability evaluation items
+│   ├── run_retrieval_benchmark.py  # Dense vs Sparse vs Hybrid RRF vs Reranker ablation runner
+│   ├── ragas_adapters.py           # Ragas LLM judge & CPU FastEmbed adapters
+│   ├── ragas_evaluator.py          # Native Ragas evaluator (section-level & report-level)
+│   ├── eval_jargon_explainer.md    # Deep-dive guide for agent benchmarking & LLM-as-a-Judge
 │   └── ragas_jargon_explainer.md   # Deep-dive technical & jargon guide for Ragas evaluation
 │
-└── web/                            # Next.js Frontend Dashboard
-    ├── package.json
-    ├── app/                        # Next.js App Router (layout, page)
-    ├── components/                 # Chat bar, AgentDrawer, ReportViewer, Citations
-    └── lib/                        # Multi-event SSE stream consumer & API helpers
+├── web/                            # Next.js Frontend Workbench
+│   ├── package.json
+│   ├── app/                        # Next.js App Router (layout, page)
+│   ├── components/workbench/       # TopBar, LeftSidebar, ReportCanvas, CitationPopover, AgentInspector, etc.
+│   ├── lib/                        # SSE stream consumer, API client, Remark citation plugin, types
+│   └── web_jargon_explainer.md     # Deep-dive guide for Next.js, rAF streaming & AST citations
+│
+├── src-tauri/                      # Tauri v2 Desktop Application Shell
+│   ├── Cargo.toml                  # Rust crate & Tauri v2 plugins (dialog, fs)
+│   ├── tauri.conf.json             # Static web/out config & window geometry
+│   ├── capabilities/default.json   # Window ACL permissions
+│   ├── src/                        # FastAPI sidecar lifecycle & Phoenix trace window IPC
+│   └── tauri_jargon_explainer.md   # Deep-dive guide for Tauri v2, sidecars & native IPC
+│
+└── tests/                          # Pytest unit & integration test suite
 ```
 
 ---
@@ -318,5 +353,5 @@ deepsearch-local/
   * Build Next.js interface with real-time markdown, live graph drawer, and popover citations.
 * **Phase 6: Standardized Benchmarking & Validation**
   * Execute the Ragas-based agent benchmark suite (`eval/run_benchmark.py --mode agent`) comparing Base SLM vs. Cloud 70B vs. Fine-Tuned 3B SLM inside the identical LangGraph agent harness across 25 topics.
-  * Evaluate section-level and report-level Ragas metrics (faithfulness, response relevancy, context precision, context recall, context entity recall, aspect critique) alongside deterministic citation precision, outline coverage, tool syntax validity, latency, and cost.
+  * Evaluate section-level Ragas metrics (faithfulness, response relevancy, reference-free context precision) alongside deterministic citation precision, unique citations, citation diversity, tool syntax validity, latency, and cost.
   * Document findings, generate comparative radar charts/metrics tables, and publish benchmark report in README.

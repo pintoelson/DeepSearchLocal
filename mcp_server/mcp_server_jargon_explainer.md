@@ -37,7 +37,7 @@ flowchart TD
     end
 
     subgraph Execution_Mode_B [Mode B: Standalone MCP Interop]
-        ExtClient[External Client: Claude Desktop / Cursor] -->|JSON-RPC 2.0 over stdio or SSE| MCPServer[MCPServer Wrapper: FastMCP]
+        ExtClient[External Client: Claude Desktop / Cursor] -->|JSON-RPC 2.0 over stdio or SSE| MCPServer["MCP Server Wrapper: MCPServer (mcp.server.mcpserver)"]
         MCPServer -->|Imports & Dispatches| CoreTools
     end
 ```
@@ -132,26 +132,33 @@ Public Web Page -> Redirect: http://127.0.0.1:6333/collections/session_xxx/delet
                  -> Redirect: http://192.168.1.1/router-config.backup
 ```
 
-### Comprehensive CIDR Range Filtering
-DeepSearch-Local's `mcp_server/tools/ssrf.py` enforces strict subnet isolation using Python's `ipaddress` library against both IPv4 and IPv6:
+### Comprehensive CIDR Range & Hostname Filtering
+DeepSearch-Local's `mcp_server/tools/ssrf.py` enforces strict subnet isolation using Python's `ipaddress` library (`is_loopback`, `is_private`, `is_link_local`, `is_multicast`, `is_reserved`, `is_unspecified`) plus `BLOCKED_HOSTNAMES` (`localhost`, `localhost.localdomain`, `ip6-localhost`, `ip6-loopback`, `*.localhost`) and `BLOCKED_NETWORKS` against both IPv4 and IPv6:
 
 ```python
 BLOCKED_NETWORKS = [
-    # IPv4 Private & Loopback
+    # IPv4 loopback, private, and reserved ranges
     ipaddress.ip_network("127.0.0.0/8"),      # Loopback / Localhost
-    ipaddress.ip_network("10.0.0.0/8"),       # RFC 1918 Class A Private
-    ipaddress.ip_network("172.16.0.0/12"),    # RFC 1918 Class B Private
-    ipaddress.ip_network("192.168.0.0/16"),   # RFC 1918 Class C Private
+    ipaddress.ip_network("10.0.0.0/8"),       # RFC 1918 Private Class A
+    ipaddress.ip_network("172.16.0.0/12"),    # RFC 1918 Private Class B
+    ipaddress.ip_network("192.168.0.0/16"),   # RFC 1918 Private Class C
     ipaddress.ip_network("169.254.0.0/16"),   # RFC 3927 Link-Local / Cloud Metadata
-    ipaddress.ip_network("0.0.0.0/8"),        # This host / Broadcast
+    ipaddress.ip_network("0.0.0.0/8"),        # Current network / This host
     ipaddress.ip_network("100.64.0.0/10"),    # RFC 6598 Carrier-Grade NAT
-    ipaddress.ip_network("198.18.0.0/15"),    # Benchmark testing
+    ipaddress.ip_network("192.0.0.0/24"),     # IETF Protocol Assignments
+    ipaddress.ip_network("192.0.2.0/24"),     # TEST-NET-1 documentation
+    ipaddress.ip_network("198.18.0.0/15"),    # RFC 2544 Benchmark testing
+    ipaddress.ip_network("198.51.100.0/24"),  # TEST-NET-2 documentation
+    ipaddress.ip_network("203.0.113.0/24"),   # TEST-NET-3 documentation
     ipaddress.ip_network("224.0.0.0/4"),      # Multicast
     ipaddress.ip_network("240.0.0.0/4"),      # Reserved for future use
-    # IPv6 Private & Loopback
+    # IPv6 loopback, private, and reserved ranges
     ipaddress.ip_network("::1/128"),          # IPv6 Loopback
+    ipaddress.ip_network("::/128"),           # IPv6 Unspecified
     ipaddress.ip_network("fc00::/7"),         # IPv6 Unique Local Address (ULA)
     ipaddress.ip_network("fe80::/10"),        # IPv6 Link-Local Unicast
+    ipaddress.ip_network("ff00::/8"),         # IPv6 Multicast
+    ipaddress.ip_network("2001:db8::/32"),    # IPv6 Documentation
 ]
 ```
 
@@ -190,37 +197,36 @@ DeepSearch-Local solves TOCTOU DNS Rebinding through strict socket pre-resolutio
 1. Resolves all `A` and `AAAA` records using `socket.getaddrinfo`.
 2. Inspects every returned IP against `BLOCKED_NETWORKS`.
 3. Disables automatic client redirects (`follow_redirects=False`).
-4. Audits each redirect `Location` header in a manual loop, ensuring that every intermediate target passes complete SSRF re-validation before connection.
+4. Audits each redirect `Location` header in a manual loop (`max_redirects=5`), ensuring that every intermediate target passes complete SSRF re-validation before connection.
 
 ---
 
-## 5. Search Resilience: Rate Limits & Exponential Backoff
+## 5. Search Resilience: Rate Limits, Backoff & Relevance Filtering
 
-### DuckDuckGo Throttling
-DeepSearch-Local uses `duckduckgo-search` as its default search backend because it requires zero API keys, enabling fully self-contained local operation. However, DuckDuckGo aggressively rate-limits automated requests, returning HTTP 429 or empty result sets.
+### DuckDuckGo (`ddgs`) Multi-Backend Search & Sanitization
+DeepSearch-Local uses `ddgs` (`from ddgs import DDGS`, trying `"auto"` metasearch then `"duckduckgo"` backend) as its default search backend because it requires zero API keys. Before querying, `sanitize_search_query()` strips noisy LLM parentheticals/slashes, and `filter_relevant_results()` + `is_junk_url()` drop search portals, map/store-finder URLs, and off-topic results lacking lexical anchor overlap.
 
-### Exponential Backoff with Full Jitter
-To prevent thundering herd problems and recover from transient IP blocks, `mcp_server/tools/search.py` implements exponential backoff with full jitter:
+### Exponential Backoff with Additive Jitter
+To prevent thundering herd problems and recover from transient rate limits, `mcp_server/tools/search.py` implements exponential backoff with randomized additive jitter (`_search_duckduckgo_with_backoff`):
 
-$$T_{\text{sleep}} = \text{Uniform}\left(0, \min(T_{\text{max}}, T_{\text{base}} \times 2^{\text{attempt}})\right)$$
+$$T_{\text{sleep}} = T_{\text{base}} \times 2^{\text{attempt}} + \text{Uniform}(0.1, 0.5)$$
 
 Where:
-- $T_{\text{base}} = 1.0\text{ s}$
-- $T_{\text{max}} = 10.0\text{ s}$
-- $\text{attempt} \in \{0, 1, 2\}$
+- $T_{\text{base}} = 1.0\text{ s}$ (`base_backoff_sec`)
+- $\text{attempt} \in \{0, 1, 2\}$ (`max_retries = 3`)
 
 ```
-Attempt 0: Wait 0.0s - 1.0s
-Attempt 1: Wait 0.0s - 2.0s
-Attempt 2: Wait 0.0s - 4.0s
-Attempt 3: Trigger Secondary Fallback
+Attempt 0: Fail -> Wait 1.0s + [0.1s..0.5s]
+Attempt 1: Fail -> Wait 2.0s + [0.1s..0.5s]
+Attempt 2: Fail -> Wait 4.0s + [0.1s..0.5s]
+Attempt 3: Exhausted -> Trigger Secondary Fallback
 ```
 
 ### Multi-Tier Search Fallback
-If DuckDuckGo fails after 3 consecutive backoff retries, the tool automatically routes to a secondary provider:
-- **Primary:** DuckDuckGo (Free, zero-config)
-- **Secondary (Self-Hosted):** SearXNG (`http://localhost:8080`)
-- **Secondary (Cloud API):** Tavily API (`https://api.tavily.com`)
+If DuckDuckGo fails after retries (or returns zero results passing relevance/junk filters), `web_search()` routes to configured secondary providers:
+- **Primary:** `ddgs` (Free, zero-config)
+- **Secondary (Self-Hosted):** SearXNG (`SEARXNG_BASE_URL`, e.g. `http://localhost:8080`)
+- **Tertiary (Cloud API):** Tavily API (`TAVILY_API_KEY`, `https://api.tavily.com/search`)
 
 ```mermaid
 flowchart TD
@@ -256,10 +262,10 @@ flowchart LR
 ```
 
 ### Extraction Pipeline Mechanics
-1. **Fetch:** `httpx.AsyncClient` downloads raw HTML under a strict 15-second timeout and 100,000-character safety ceiling.
+1. **Fetch & Content Guards:** `httpx.AsyncClient` downloads pages under a `15.0`-second timeout (`10.0`-second connect timeout), enforcing `ALLOWED_CONTENT_TYPES` (`text/html`, `text/plain`, `application/xhtml+xml`, `text/xml`, `application/xml`), a **5 MB** `MAX_DOWNLOAD_BYTES` cap, and a `100,000`-character Markdown ceiling (`search_scrape_node` passes `max_length=50000`, `timeout=12.0`).
 2. **Body Extraction:** Trafilatura analyzes the DOM tree using text-to-tag ratios, extracting only the substantive article content.
 3. **Markdown Conversion:** Tables, headings (`#`, `##`), bullet points, and code blocks are preserved; raw HTML tags are converted to standard Markdown.
-4. **Fallback:** If Trafilatura fails (e.g. non-standard XML or dynamic DOMs), BeautifulSoup extracts text with tag-level noise stripping.
+4. **Fallback:** If Trafilatura fails (e.g. non-standard XML or dynamic DOMs), BeautifulSoup extracts text after decomposing boilerplate tags (`script`, `style`, `nav`, `header`, `footer`, `aside`, `form`, `noscript`, `svg`, `button`, `iframe`).
 
 ---
 
@@ -268,14 +274,14 @@ flowchart LR
 | Jargon Term | Plain English Definition | Role in DeepSearch-Local |
 | :--- | :--- | :--- |
 | **Model Context Protocol (MCP)** | Open standard by Anthropic connecting AI agents to tools via JSON-RPC. | Allows DeepSearch tools to be shared with Claude Desktop and external IDEs. |
-| **FastMCP** | High-level Python framework for building MCP servers with minimal boilerplate. | Implements the CLI and stdio server in `mcp_server/server.py`. |
+| **`MCPServer` (`mcp.server.mcpserver`)** | High-level server class in the official Anthropic `mcp` Python SDK. | Implements the CLI, `stdio`, and `sse` MCP server in `mcp_server/server.py`. |
 | **JSON-RPC 2.0** | Stateless, lightweight remote procedure call specification encoded in JSON. | Wire protocol used by MCP over `stdio` and `sse` transports. |
 | **In-Process Dispatch** | Invoking Python functions directly within the same memory space ($0\text{ ms}$ IPC). | Default execution mode for LangGraph agent nodes to eliminate latency. |
 | **SSRF** | Server-Side Request Forgery; an attack tricking a server into accessing internal resources. | Guarded against by `mcp_server/tools/ssrf.py` to prevent attacks on Qdrant/Ollama. |
-| **TOCTOU** | Time-of-Check to Time-of-Use; race condition where state changes between validation and execution. | Mitigated by socket pre-resolution and IP pinning during HTTP requests. |
+| **TOCTOU** | Time-of-Check to Time-of-Use; race condition where state changes between validation and execution. | Mitigated by socket pre-resolution and manual redirect-hop validation. |
 | **DNS Rebinding** | Attack where a domain's IP switches from public to private between checks. | Defeated by validating every resolved `A`/`AAAA` record and disabling auto-redirects. |
 | **IPv4-Mapped IPv6** | Hybrid notation embedding an IPv4 address into IPv6 (`::ffff:127.0.0.1`). | Explicitly unwrapped and blocked before IP range evaluation. |
-| **Exponential Backoff** | Algorithm increasing wait time exponentially between consecutive failed requests. | Prevents pipeline stalls when DuckDuckGo returns HTTP 429 rate limits. |
-| **Full Jitter** | Introducing random uniform noise into backoff intervals. | Prevents concurrent agent queries from hitting the search engine simultaneously. |
+| **Exponential Backoff** | Algorithm increasing wait time exponentially between consecutive failed requests. | Prevents pipeline stalls when DuckDuckGo (`ddgs`) throttles requests. |
+| **Additive Jitter** | Adding small uniform random noise (`+ Uniform(0.1, 0.5)`) to backoff waits. | Prevents concurrent agent queries from colliding on retries. |
 | **Trafilatura** | C-optimized Python scraper extracting main body text from web pages. | Strips navigation/ads, reducing 50,000 HTML tokens to 1,500 Markdown tokens. |
 | **Link-Local Address** | IP range (`169.254.0.0/16`) reserved for network segment communication and cloud metadata. | Strictly blocked to protect cloud instance metadata credentials. |
