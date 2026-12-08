@@ -79,3 +79,23 @@ def test_hybrid_retrieval_nonexistent_session(hybrid_setup):
     _, retriever, _ = hybrid_setup
     results = retriever.retrieve(session_id="nonexistent_id", query="test")
     assert results == []
+
+
+def test_hybrid_retriever_invalid_rrf_k_raises(hybrid_setup):
+    """Verify non-positive rrf_k is rejected upfront."""
+    _, _, store = hybrid_setup
+    with pytest.raises(ValueError, match="rrf_k must be >= 1"):
+        HybridRetriever(vector_store=store, rrf_k=0)
+
+
+def test_hybrid_retriever_custom_rrf_k_uses_rrf_query(hybrid_setup):
+    """Verify custom rrf_k != 60 passes parameterized RRF smoothing to Qdrant."""
+    session_id, retriever_default, store = hybrid_setup
+    retriever_k10 = HybridRetriever(vector_store=store, rrf_k=10)
+
+    res_default = retriever_default.retrieve(session_id=session_id, query="RTX 3050 VRAM", top_k=3)
+    res_k10 = retriever_k10.retrieve(session_id=session_id, query="RTX 3050 VRAM", top_k=3)
+
+    assert len(res_default) > 0
+    assert len(res_k10) > 0
+    assert res_k10[0].rrf_score > res_default[0].rrf_score

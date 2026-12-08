@@ -58,7 +58,7 @@ def test_compiler_two_pass_citations_normalization():
     mock_store.delete_session_collection.assert_called_once_with(state.session_id)
 
 
-def test_compiler_orphan_citation_stripping():
+def test_compiler_leaves_unmatched_citations_untouched():
     state = ResearchState(
         research_topic="Test Topic",
         outline=["1. Section"],
@@ -78,18 +78,16 @@ def test_compiler_orphan_citation_stripping():
     result = compiler_node(state, vector_store=None)
     final_report = result["final_report"]
 
-    # The real chunk is converted to [1]
+    # The real chunk is converted to [1], while unmatched tags remain visible for evaluation
     assert "[1]" in final_report
-    # The hallucinated chunk is stripped cleanly without orphan space before punctuation
-    assert "[^hallucinated_chunk_xyz]" not in final_report
-    assert "fabricated claim." in final_report
-    assert "fabricated claim ." not in final_report
+    assert "[^hallucinated_chunk_xyz]" in final_report
+    assert "fabricated claim [^hallucinated_chunk_xyz]." in final_report
     assert len(result["citation_map"]) == 1
 
 
-def test_compiler_orphan_citation_whitespace_edge_cases():
+def test_compiler_mixed_valid_and_unmatched_citations_preserve_formatting():
     state = ResearchState(
-        research_topic="Whitespace Cleanup",
+        research_topic="Mixed Citations",
         outline=["1. Edge Cases"],
         evidence_chunks=[
             {
@@ -101,11 +99,8 @@ def test_compiler_orphan_citation_whitespace_edge_cases():
         ],
         sections={
             "1. Edge Cases": (
-                "[^fake_lead] Sentence starts cleanly.\n"
-                "GPUs [^fake1] [^fake2].\n"
                 "Valid before orphan [^valid123] [^fake3].\n"
                 "Orphan before valid [^fake4] [^valid123].\n"
-                "Comma case [^fake5], parenthetical (see [^fake6]), and inline [^fake7] word.\n"
                 "  - [^fake8] Indented bullet preserved."
             )
         },
@@ -114,12 +109,9 @@ def test_compiler_orphan_citation_whitespace_edge_cases():
     result = compiler_node(state, vector_store=None)
     final_report = result["final_report"]
 
-    assert "\nSentence starts cleanly.\n" in final_report
-    assert "\nGPUs.\n" in final_report
-    assert "\nValid before orphan [1].\n" in final_report
-    assert "\nOrphan before valid [1].\n" in final_report
-    assert "\nComma case, parenthetical (see), and inline word.\n" in final_report
-    assert "\n  - Indented bullet preserved." in final_report
+    assert "Valid before orphan [1] [^fake3]." in final_report
+    assert "Orphan before valid [^fake4] [1]." in final_report
+    assert "  - [^fake8] Indented bullet preserved." in final_report
 
 
 def test_compiler_deduplicates_references_by_source_url():
@@ -274,7 +266,7 @@ def test_compiler_deduplicates_references_by_url_and_normalizes_math_and_h3_head
     assert final_report.count("https://arxiv.org/html/2407.08608v2)") == 1
     assert "[1] [1]" not in final_report
     assert "over FA-2 [1]." in final_report
-    assert "2.6 $\\times$ smaller [1] across GPUs." in final_report
+    assert "2.6 $\\times$ smaller [1] across GPUs [^hallucinated123] ." in final_report
 
     # H2 section heading preserved even when draft begins with ###
     assert "## 1. Latency\n\n### 1.1 Streaming Latency" in final_report
@@ -317,7 +309,9 @@ def test_compiler_strips_leaked_prompt_blocks_before_citation_resolution():
 
     assert "Newly Retrieved Evidence Passages" not in final_report
     assert "[Chunk b68cf5c56abd]" not in final_report
-    assert "c8a1f29b" not in final_report
-    assert "FlashAttention-3 achieves 740 TFLOPs/s on H100 [1]." in final_report
+    assert "[Chunk c8a1f29b]" not in final_report
+    assert "Leaked example block." not in final_report
+    # Leaked prompt blocks are stripped, while inline unmatched [^c8a1f29b] stays visible
+    assert "FlashAttention-3 achieves 740 TFLOPs/s on H100 [1] [^c8a1f29b] ." in final_report
     assert list(citation_map.keys()) == ["1"]
     assert citation_map["1"]["chunk_id"] == "47a0f453ae05"

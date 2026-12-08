@@ -13,7 +13,7 @@ class RecursiveMarkdownChunker:
 
     Features:
     - Tracks Markdown headings (# through ######) to maintain hierarchical breadcrumbs.
-    - Measures exact token lengths using the bge-small tokenizer.
+    - Measures token lengths via lazy CPU AutoTokenizer (with len(text) // 4 fallback).
     - Splits text recursively using semantic Markdown boundaries:
       ["\n# ", "\n## ", "\n### ", "\n\n", "\n", ". ", " ", ""].
     - Applies sliding-window overlap between contiguous chunks.

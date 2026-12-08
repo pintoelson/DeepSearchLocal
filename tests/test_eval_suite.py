@@ -174,7 +174,9 @@ class TestDatasetAndRagas:
         )
         assert metrics["citation_precision"] == 1.0
         assert metrics["chunk_coverage"] == 0.5
-        assert metrics["outline_coverage"] == 1.0
+        assert metrics["unique_citations"] == 1
+        assert metrics["citation_diversity"] == 0.2
+        assert "outline_coverage" not in metrics
 
 
 class TestBenchmarkRunner:
@@ -192,3 +194,108 @@ class TestBenchmarkRunner:
         assert "grounded_synthesis" in res["summary"]["tasks"]
         assert Path(res["json_path"]).exists()
         assert Path(res["md_path"]).exists()
+
+    def test_agent_multi_iteration_checkpoints_mock(self, tmp_path):
+        from eval.run_benchmark import _parse_checkpoint_iters, run_agent_benchmarks
+
+        iters = _parse_checkpoint_iters("0, 1, 3, 5")
+        assert iters == (0, 1, 3, 5)
+
+        res = run_agent_benchmarks(
+            targets=["mock"],
+            dataset_path="./eval/test_dataset.json",
+            limit=1,
+            max_iterations=5,
+            use_ragas=False,
+            output_dir=str(tmp_path),
+            checkpoint_iterations=iters,
+        )
+        summary = res["summary"]
+        assert summary["checkpoint_iterations"] == [0, 1, 3, 5]
+
+        run_record = res["runs"][0]
+        iter_evals = run_record["iteration_evaluations"]
+        assert list(iter_evals.keys()) == ["0", "1", "3", "5"]
+        assert iter_evals["0"]["carried_forward"] is False
+        assert iter_evals["1"]["carried_forward"] is True
+        assert iter_evals["3"]["carried_forward"] is True
+        assert iter_evals["5"]["carried_forward"] is True
+
+        md_text = Path(res["md_path"]).read_text(encoding="utf-8")
+        assert "## 2. Iteration Progression Delta (Compact)" in md_text
+        assert "## 3. Full Metrics by Iteration" in md_text
+        for k in (0, 1, 3, 5):
+            assert f"### Iteration {k}" in md_text
+
+    def test_multi_iteration_aggregation_with_distinct_snapshots(self):
+        import asyncio
+        from eval.agent_harness import AgentTargetConfig
+        from eval.run_benchmark import (
+            _evaluate_iteration_checkpoints,
+            aggregate_agent_results,
+            generate_agent_markdown_report,
+        )
+
+        evaluator = RagasEvaluator(force_mock=True)
+        target = AgentTargetConfig(name="mock", provider="mock", model="mock-deepsearch-3b")
+        run_data = {
+            "topic_id": "t1",
+            "topic": "Test Topic",
+            "target_label": target.label,
+            "wall_clock_seconds": 4.0,
+            "unique_citations": 2,
+            "iterations": 2,
+            "reference": None,
+            "evidence_chunks": [{"chunk_id": "c1", "raw_content": "Evidence one"}],
+            "retrieved_contexts": ["Evidence one"],
+            "section_records": [{"section_title": "Intro", "draft": "Draft [^c1].", "contexts": ["Evidence one"]}],
+            "evaluation": evaluator.evaluate("Draft [^c1].", [{"chunk_id": "c1"}], topic="Test Topic"),
+            "iteration_snapshots": [
+                {
+                    "iteration": 0,
+                    "wall_clock_seconds": 1.5,
+                    "draft_report": "Initial draft [^bad].",
+                    "evidence_chunks": [{"chunk_id": "c1", "raw_content": "Evidence one"}],
+                    "retrieved_contexts": ["Evidence one"],
+                    "section_records": [
+                        {"section_title": "Intro", "draft": "Initial draft [^bad].", "contexts": ["Evidence one"]}
+                    ],
+                    "unique_citations": 1,
+                },
+                {
+                    "iteration": 1,
+                    "wall_clock_seconds": 3.0,
+                    "draft_report": "Revised draft [^c1].",
+                    "evidence_chunks": [{"chunk_id": "c1", "raw_content": "Evidence one"}],
+                    "retrieved_contexts": ["Evidence one"],
+                    "section_records": [
+                        {"section_title": "Intro", "draft": "Revised draft [^c1].", "contexts": ["Evidence one"]}
+                    ],
+                    "unique_citations": 1,
+                },
+            ],
+        }
+        iter_evals = asyncio.run(
+            _evaluate_iteration_checkpoints(
+                evaluator=evaluator,
+                run_data=run_data,
+                checkpoint_iterations=(0, 1, 3, 5),
+                use_ragas=False,
+                target=target,
+                skip_section_ragas=False,
+                reference_free=True,
+            )
+        )
+        run_data["iteration_evaluations"] = iter_evals
+        assert iter_evals["0"]["carried_forward"] is False
+        assert iter_evals["1"]["carried_forward"] is False
+        assert iter_evals["3"]["carried_forward"] is True
+        assert iter_evals["5"]["carried_forward"] is True
+        assert iter_evals["1"]["evaluation"]["citation_precision"] > iter_evals["0"]["evaluation"]["citation_precision"]
+
+        summary = aggregate_agent_results([run_data])
+        by_iter = summary["targets"][target.label]["by_iteration"]
+        assert by_iter["0"]["carried_forward_count"] == 0
+        assert by_iter["3"]["carried_forward_count"] == 1
+        md = generate_agent_markdown_report(summary, [run_data])
+        assert "Δ (0→5)" in md

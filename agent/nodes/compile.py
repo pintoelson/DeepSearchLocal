@@ -18,7 +18,6 @@ CITATION_TAG_PATTERN = re.compile(r"\[\^([a-zA-Z0-9_-]+)\]")
 # Only skip prepending "## {title}" when the draft already begins with an H2 heading
 SECTION_H2_PREFIX_PATTERN = re.compile(r"^##(?!#)\s+")
 ADJACENT_DUP_CITATION_PATTERN = re.compile(r"\[(\d+)\](?:[ \t]*\[\1\])+")
-_ORPHAN_SENTINEL = "\x00"
 _CODE_SEGMENT_PATTERN = re.compile(r"(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`)")
 _INLINE_MATH_PATTERN = re.compile(
     r"(?<!\\)(?<!\$)\$(?!\$)(?!\s)([^\n$]+?)(?<!\s)(?<!\\)\$(?!\$)(?!\d)"
@@ -40,24 +39,6 @@ def _normalize_reference_url(url: str) -> str:
         parsed.query,
         "",
     ))
-
-
-def _clean_orphan_citation_whitespace(text: str) -> str:
-    """Collapse stray spaces left behind when orphan [^chunk_id] tags are stripped."""
-    if _ORPHAN_SENTINEL not in text:
-        return text
-
-    # Strip spaces + sentinel before closing punctuation (e.g., "GPUs \x00." -> "GPUs.")
-    cleaned = re.sub(r"[ \t]*(?:\x00[ \t]*)+(?=[.,;:!?)\]}])", "", text)
-    # Strip sentinel + trailing spaces immediately after opening brackets
-    cleaned = re.sub(r"(?<=[(\[{])[ \t]*(?:\x00[ \t]*)+", "", cleaned)
-    # Strip sentinel + spaces at the beginning of a line
-    cleaned = re.sub(r"(?m)^[ \t]*(?:\x00[ \t]*)+", "", cleaned)
-    # Strip spaces + sentinel at the end of a line
-    cleaned = re.sub(r"(?m)(?:[ \t]*\x00)+[ \t]*$", "", cleaned)
-    # Collapse spaces around sentinels between two non-whitespace tokens (e.g., "a \x00 b" -> "a b")
-    cleaned = re.sub(r"(?<=\S)[ \t]+(?:\x00[ \t]*)+(?=\S)", " ", cleaned)
-    return cleaned.replace(_ORPHAN_SENTINEL, "")
 
 
 def normalize_inline_latex_spacing(markdown: str) -> str:
@@ -93,7 +74,7 @@ def compiler_node(
     2. Pass 2 Citation Resolution:
        - Normalizes temporary chunk hash tags ([^chunk_hash]) into sequential numeric markers ([1], [2]).
        - Deduplicates citations across sections.
-       - Strips unverified/hallucinated orphan tags and logs them.
+       - Preserves unmatched [^tag] markers verbatim so evaluation exposes citation errors.
     3. Generates unified Markdown bibliography with titles and source URLs.
     4. Populates final_report and citation_map for UI/SSE streaming.
     5. Tears down ephemeral Qdrant collection unless retain_collection is True.
@@ -143,9 +124,9 @@ def compiler_node(
             num = reference_key_to_num[dedup_key]
             return f"[{num}]"
         else:
-            # Mark orphan / hallucinated citation tag for whitespace-safe stripping
+            # Leave unmatched/hallucinated citation tags untouched so evaluation exposes them
             orphan_tags_detected.append(tag)
-            return _ORPHAN_SENTINEL
+            return match.group(0)
 
     # Determine section ordering
     ordered_sections: list[tuple[str, str]] = []
@@ -165,7 +146,6 @@ def compiler_node(
     for title, draft in ordered_sections:
         sanitized_draft = sanitize_synthesized_section(draft)
         normalized_draft = CITATION_TAG_PATTERN.sub(normalize_match, sanitized_draft)
-        normalized_draft = _clean_orphan_citation_whitespace(normalized_draft)
         normalized_draft = ADJACENT_DUP_CITATION_PATTERN.sub(r"[\1]", normalized_draft)
         normalized_draft = normalize_inline_latex_spacing(normalized_draft)
         # Ensure section begins with an H2 heading unless draft already starts with H2
@@ -180,7 +160,7 @@ def compiler_node(
 
     if orphan_tags_detected:
         logger.warning(
-            "Compiler stripped %d orphan citation tags not found in evidence context: %s",
+            "Compiler left %d unmatched citation tags untouched: %s",
             len(orphan_tags_detected),
             orphan_tags_detected[:10],
         )

@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import httpx
 import pytest
 
-from api.main import create_app
+from api.main import create_app, resolve_cors_origins
 from api.service_manager import (
     ServiceManager,
     ServiceRuntimeState,
@@ -151,3 +151,30 @@ async def test_health_probes_phoenix_reachability():
             assert health_resp.status_code == 200
             tel = health_resp.json()["dependencies"]["telemetry"]
             assert tel["status"] == "offline"
+
+
+@pytest.mark.asyncio
+async def test_cors_origins_env_and_default(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("CORS_ORIGINS", raising=False)
+    assert resolve_cors_origins() == ["*"]
+
+    monkeypatch.setenv("CORS_ORIGINS", "http://localhost:3000, http://127.0.0.1:3000")
+    assert resolve_cors_origins() == ["http://localhost:3000", "http://127.0.0.1:3000"]
+
+    app = create_app()
+    fake_manager = MagicMock(spec=ServiceManager)
+    fake_manager.get_state = MagicMock(return_value=ServiceRuntimeState(state="idle"))
+
+    async def mock_probe_ok(base_url: str, path: str = "/"):
+        return {"status": "online", "url": base_url}
+
+    with patch("api.main._probe_service", side_effect=mock_probe_ok), \
+         patch("api.main.get_service_manager", return_value=fake_manager):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            allowed = await client.get("/health", headers={"Origin": "http://127.0.0.1:3000"})
+            assert allowed.headers.get("access-control-allow-origin") == "http://127.0.0.1:3000"
+
+            disallowed = await client.get("/health", headers={"Origin": "https://evil.example.com"})
+            assert "access-control-allow-origin" not in disallowed.headers

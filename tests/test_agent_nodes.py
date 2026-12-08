@@ -10,7 +10,12 @@ from agent.nodes.planner import planner_node
 from agent.nodes.reflect import reflection_node
 from agent.nodes.search import search_scrape_node
 from agent.nodes.synth import sanitize_synthesized_section, synthesis_loop
-from agent.prompts.reflect_prompts import build_reflect_user_prompt
+from agent.prompts.reflect_prompts import (
+    CLOUD_REFLECT_BATCH_CHARS,
+    DEFAULT_REFLECT_BATCH_CHARS,
+    build_reflect_user_prompt,
+    compute_reflect_batch_chars,
+)
 from agent.prompts.synth_prompts import (
     SYNTH_REVISION_SYSTEM_PROMPT,
     SYNTH_SYSTEM_PROMPT,
@@ -118,11 +123,12 @@ async def test_search_scrape_node_runs_all_planner_queries_round_robin_and_filte
     # All 5 planner queries executed (not sliced to [-3:])
     assert mock_ws.call_count == 5
     assert result["executed_queries"] == state.search_queries
-    # Junk URL filtered out, round-robin sampled across all 5 queries, and off-topic scrapes dropped
+    # Junk URL filtered out, round-robin sampled across all 5 queries, and off-topic scrapes rejected
+    # while continuing through backup candidates until max_pages_to_scrape readable docs are collected
     assert "https://maps.google.de/mapfiles/home3.html" not in result["scraped_urls"]
-    assert len(result["scraped_urls"]) == 5
-    assert len(result["raw_documents"]) == 1
-    assert "pagedattention-kv-cache" in result["raw_documents"][0]["url"]
+    assert len(result["scraped_urls"]) == 10
+    assert len(result["raw_documents"]) == 2
+    assert all("pagedattention-kv-cache" in doc["url"] for doc in result["raw_documents"])
 
     # Iteration 1 with 1 new follow-up query must NOT re-run iteration 0 queries
     state_iter1 = ResearchState(
@@ -395,6 +401,21 @@ async def test_reflection_node_batches_long_sections_without_truncation():
     await reflection_node(state, llm=cloud_llm)
     assert len(cloud_llm.call_history) == 1
 
+    # Local Ollama model with a 32k context window also fits all 3 sections in a single call
+    large_ollama_llm = MockAgentLLM(custom_handler=custom_handler)
+    large_ollama_llm.provider = "ollama"  # type: ignore[attr-defined]
+    large_ollama_llm.get_context_length = AsyncMock(return_value=32768)  # type: ignore[method-assign]
+    await reflection_node(state, llm=large_ollama_llm)
+    assert len(large_ollama_llm.call_history) == 1
+
+
+def test_compute_reflect_batch_chars_scales_with_ollama_context_length():
+    assert compute_reflect_batch_chars(None, "ollama") == DEFAULT_REFLECT_BATCH_CHARS
+    assert compute_reflect_batch_chars(4096, "ollama") >= DEFAULT_REFLECT_BATCH_CHARS
+    assert compute_reflect_batch_chars(8192, "ollama") > DEFAULT_REFLECT_BATCH_CHARS
+    assert compute_reflect_batch_chars(32768, "ollama") == CLOUD_REFLECT_BATCH_CHARS
+    assert compute_reflect_batch_chars(4096, "openai") == CLOUD_REFLECT_BATCH_CHARS
+
 
 def test_synth_prompts_remove_example_chunk_id_and_use_xml_delimiters():
     assert "c8a1f29b" not in SYNTH_SYSTEM_PROMPT
@@ -419,6 +440,8 @@ def test_synth_prompts_remove_example_chunk_id_and_use_xml_delimiters():
     assert "c8a1f29b" not in user_prompt
     assert "<evidence_passages>" in user_prompt
     assert "[Chunk abc123def456]:" in user_prompt
+    assert "Allowed Citation Tags" in user_prompt
+    assert "[^abc123def456]" in user_prompt
     assert "<evidence_coverage_warning>" in user_prompt
     assert "PagedAttention" in user_prompt
 
@@ -627,3 +650,60 @@ async def test_synthesis_loop_revision_merges_section_contexts():
     arch_ids = [c["chunk_id"] for c in result["section_contexts"]["1. Architecture"]]
     assert arch_ids == ["iter1_c2", "iter0_c1"]
     assert [c["chunk_id"] for c in result["section_contexts"]["2. Unrevised"]] == ["other"]
+
+
+@pytest.mark.asyncio
+async def test_search_scrape_node_continues_past_failed_scrapes_until_target_met():
+    """Verify 403/failed scrapes do not waste slots when backup candidates exist."""
+    state = ResearchState(
+        research_topic="BitNet b1.58 ternary quantization",
+        search_queries=["BitNet b1.58 architecture"],
+    )
+    search_results = [
+        SearchResult(title="Blocked 1", url="https://paywall.example/1", snippet="BitNet b1.58"),
+        SearchResult(title="Blocked 2", url="https://paywall.example/2", snippet="BitNet b1.58"),
+        SearchResult(title="Good 1", url="https://arxiv.org/html/bitnet1", snippet="BitNet b1.58"),
+        SearchResult(title="Good 2", url="https://arxiv.org/html/bitnet2", snippet="BitNet b1.58"),
+    ]
+
+    async def fake_fetch(url: str, max_length: int = 50000, timeout: float = 12.0):
+        if "paywall.example" in url:
+            return "[Error: 403 Forbidden]"
+        return "BitNet b1.58 uses ternary weights {-1, 0, +1} for efficient inference. " * 8
+
+    with (
+        patch("agent.nodes.search.web_search", new_callable=AsyncMock, return_value=search_results),
+        patch("agent.nodes.search.fetch_page_markdown", side_effect=fake_fetch),
+    ):
+        result = await search_scrape_node(state, max_pages_to_scrape=2)
+
+    assert len(result["raw_documents"]) == 2
+    assert {d["url"] for d in result["raw_documents"]} == {
+        "https://arxiv.org/html/bitnet1",
+        "https://arxiv.org/html/bitnet2",
+    }
+
+
+@pytest.mark.asyncio
+async def test_reflection_node_filters_off_topic_follow_up_queries():
+    """Verify leaked unrelated queries (e.g., i9-13900K) are dropped while on-topic ones remain."""
+    reflection_json = """{
+      "has_gaps": true,
+      "sections_to_revise": ["2. Ternary Quantization"],
+      "unresolved_gaps": ["Missing BitNet 2B4T perplexity numbers"],
+      "follow_up_queries": [
+        "Intel Core i9-13900K power consumption AVX-512 watts",
+        "BitNet b1.58 2B4T perplexity benchmarks"
+      ]
+    }"""
+    mock_llm = MockAgentLLM(default_response=reflection_json)
+    state = ResearchState(
+        research_topic="Current state and breakthroughs in 1-bit LLM architectures (BitNet b1.58)",
+        outline=["1. Introduction", "2. Ternary Quantization"],
+        sections={"2. Ternary Quantization": "Draft text."},
+        iteration_count=0,
+        max_iterations=2,
+    )
+
+    result = await reflection_node(state, llm=mock_llm)
+    assert result["search_queries"] == ["BitNet b1.58 2B4T perplexity benchmarks"]

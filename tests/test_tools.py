@@ -391,6 +391,11 @@ def test_sanitize_search_query_and_junk_url_filter():
     assert sanitize_search_query("FlashAttention-3 (PQKV, softmax, etc.) RTX 4090/4095/4099") == (
         "FlashAttention-3 PQKV softmax RTX 4090 4095 4099"
     )
+    assert len(
+        sanitize_search_query(
+            "Specific security evaluation metrics for MCP server authentication client authorization and tool execution isolation"
+        ).split()
+    ) <= 7
     assert is_junk_url("https://www.google.de/")
     assert is_junk_url("https://maps.google.de/mapfiles/home3.html")
     assert is_junk_url("https://www.weleda.de/kategorie/gesicht/hauttyp/trockene-haut-59")

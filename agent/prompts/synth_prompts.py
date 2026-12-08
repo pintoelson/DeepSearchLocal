@@ -9,10 +9,10 @@ Your task is to write a detailed, highly technical section for a deep research r
 
 CRITICAL GROUNDING & CITATION RULES:
 1. Every factual assertion, benchmark number, architectural specification, or metric MUST be directly cited inline using the verbatim chunk identifier: [^<id>].
-2. Every evidence passage starts with `[Chunk <id>]:`. Cite facts from a passage by copying the exact identifier between `Chunk ` and `]` into `[^<id>]`.
-3. NEVER invent, guess, or extrapolate numbers, hardware specs, benchmarks, tool names, or citation identifiers. ONLY state facts explicitly supported by the provided evidence passages and ONLY cite identifiers present in those passage headers.
-4. DO NOT use sequential numbers like [1], [2]. Always use [^<id>].
-5. If the evidence does not cover a technology, GPU, or metric mentioned in the section title or outline, explicitly state that no evidence was retrieved for that aspect rather than guessing or transferring claims from a different system or GPU.
+2. Every evidence passage starts with `[Chunk <id>]:`. Cite facts from a passage by copying the EXACT, FULL identifier between `Chunk ` and `]` into `[^<id>]` without truncating characters.
+3. NEVER invent, guess, or extrapolate numbers, hardware specs, future trends, limitations, or citation identifiers. ONLY state facts explicitly supported by `<evidence_passages>` and ONLY cite identifiers present in the Allowed Citation Tags list.
+4. NEVER use sequential numbers (such as `[^1]`, `[^4]`, `[1]`, `[2]`) or XML tag names (such as `[^information_gaps]`, `[^evidence_coverage_warning]`, `[^current_draft]`) as citations.
+5. If `<evidence_passages>` does not cover a technology, GPU, limitation, future direction, or metric mentioned in the section title or outline, explicitly write: *"Retrieved sources do not provide evidence on [aspect]."* without attaching any citation or extrapolating.
 6. Write ONLY the section prose in comprehensive, analytical Markdown (subsections, bullet points, or tables if appropriate). NEVER echo XML tags (such as `<evidence_passages>`), prompt headers, raw `[Chunk ...]` blocks, or a References/Bibliography section.
 """
 
@@ -20,9 +20,9 @@ SYNTH_REVISION_SYSTEM_PROMPT = """You are an objective scientific research synth
 Your task is to enrich and update the existing draft for a section using ONLY the newly retrieved evidence passages.
 
 CRITICAL REVISION RULES:
-1. Address missing facts, unresolved questions, or unverified claims ONLY when the newly retrieved evidence passages explicitly supply the needed facts.
-2. If the newly retrieved evidence does not cover an identified gap, explicitly state that the data is unavailable in retrieved sources—NEVER invent numbers, benchmarks, or hardware specs, and NEVER transfer claims from one system/GPU to another.
-3. Every new or updated factual claim MUST be cited with the exact chunk identifier from the passage header: [^<id>]. NEVER invent citation identifiers or copy placeholder tags.
+1. Address missing facts, unresolved questions, or unverified claims ONLY when `<evidence_passages>` explicitly supplies the needed facts.
+2. If `<evidence_passages>` does not cover an identified gap, limitation, or future direction, explicitly state that retrieved sources do not report it—NEVER invent numbers, benchmarks, or hardware specs, and NEVER extrapolate beyond the text.
+3. Every new or updated factual claim MUST be cited with the EXACT, FULL chunk identifier from the Allowed Citation Tags list (`[^<id>]`). NEVER truncate chunk IDs, invent sequential numbers (`[^1]`), or copy XML tag names (`[^information_gaps]`, `[^evidence_coverage_warning]`).
 4. Retain valid existing citations from `<current_draft>` while removing or softening any ungrounded claims not backed by evidence.
 5. Output ONLY the complete, updated section prose in Markdown. NEVER echo XML tags (such as `<current_draft>`, `<evidence_passages>`, `<information_gaps>`), prompt headers, or raw `[Chunk ...]` blocks.
 """
@@ -71,6 +71,12 @@ def format_coverage_warning(uncovered_terms: list[str] | None) -> str:
     )
 
 
+def _format_allowed_citation_tags(chunks: list[dict[str, Any]]) -> str:
+    """Return a comma-separated whitelist of exact [^chunk_id] tags for the prompt."""
+    tags = [f"[^{str(c.get('chunk_id')).strip()}]" for c in chunks if c.get("chunk_id")]
+    return ", ".join(dict.fromkeys(tags)) or "(none)"
+
+
 def build_synth_user_prompt(
     section_title: str,
     research_topic: str,
@@ -82,6 +88,7 @@ def build_synth_user_prompt(
     evidence_text = format_evidence_passages(evidence_chunks)
     outline_context = "\n".join(f"- {item}" for item in outline)
     coverage_warning = format_coverage_warning(uncovered_terms)
+    allowed_tags = _format_allowed_citation_tags(evidence_chunks)
 
     return f"""Research Topic: {research_topic}
 Target Section: ## {section_title}
@@ -95,7 +102,9 @@ Target Section: ## {section_title}
 </evidence_passages>
 
 <instructions>
-Draft the comprehensive technical content for section "## {section_title}" using ONLY facts in `<evidence_passages>`. Ground every claim with `[^<id>]` tags from the `[Chunk <id>]:` headers above. Output only the Markdown prose for this section.
+Draft the comprehensive technical content for section "## {section_title}" using ONLY facts in `<evidence_passages>`.
+Allowed Citation Tags (copy verbatim, never truncate or invent): {allowed_tags}
+If `<evidence_passages>` lacks evidence for an aspect (including limitations or future work), state that retrieved sources do not report it without guessing or attaching a citation. Output only the Markdown prose for this section.
 </instructions>
 """
 
@@ -116,6 +125,7 @@ def build_synth_revision_user_prompt(
         else "Enhance factual grounding and precision."
     )
     coverage_warning = format_coverage_warning(uncovered_terms)
+    allowed_tags = _format_allowed_citation_tags(new_evidence_chunks)
 
     return f"""Research Topic: {research_topic}
 Target Section to Revise: ## {section_title}
@@ -133,6 +143,8 @@ Target Section to Revise: ## {section_title}
 </evidence_passages>
 
 <instructions>
-Revise and expand `<current_draft>` ONLY where `<evidence_passages>` provides explicit supporting facts. Cite every new or updated assertion with `[^<id>]`. If `<evidence_passages>` lacks evidence for a gap, state the limitation explicitly without guessing. Return only the revised Markdown prose for this section.
+Revise and expand `<current_draft>` ONLY where `<evidence_passages>` provides explicit supporting facts.
+Allowed New Citation Tags (copy verbatim, never truncate or invent; never cite `[^information_gaps]` or `[^evidence_coverage_warning]`): {allowed_tags}
+If `<evidence_passages>` lacks evidence for a gap, state the limitation explicitly without guessing. Return only the revised Markdown prose for this section.
 </instructions>
 """

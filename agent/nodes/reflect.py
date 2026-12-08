@@ -7,15 +7,38 @@ from typing import Any
 
 from agent.llm import BaseAgentLLM, StructuredOutputParser, stream_context
 from agent.prompts.reflect_prompts import (
-    CLOUD_REFLECT_BATCH_CHARS,
-    DEFAULT_REFLECT_BATCH_CHARS,
     REFLECT_SYSTEM_PROMPT,
     build_reflect_user_prompt,
+    compute_reflect_batch_chars,
     partition_sections_for_reflection,
 )
 from agent.state import ResearchState
+from mcp_server.tools.search import GENERIC_SEARCH_TERMS, extract_relevance_terms
 
 logger = logging.getLogger(__name__)
+
+
+def _filter_on_topic_queries(
+    queries: list[str],
+    research_topic: str,
+    outline: list[str],
+) -> list[str]:
+    """Drop follow-up queries that drift completely away from the research topic and outline."""
+    topic_distinctive = extract_relevance_terms(research_topic) - GENERIC_SEARCH_TERMS
+    if len(topic_distinctive) < 3:
+        return queries
+
+    anchor_terms = (
+        extract_relevance_terms(f"{research_topic} {' '.join(outline)}") - GENERIC_SEARCH_TERMS
+    )
+    filtered: list[str] = []
+    for query in queries:
+        q_terms = extract_relevance_terms(query) - GENERIC_SEARCH_TERMS
+        if len(q_terms) >= 2 and not (q_terms & anchor_terms):
+            logger.info("Filtered off-topic reflection follow-up query: %r", query)
+            continue
+        filtered.append(query)
+    return filtered
 
 
 def _append_unique_strings(target: list[str], candidates: Any) -> None:
@@ -60,10 +83,13 @@ async def reflection_node(state: ResearchState, llm: BaseAgentLLM) -> dict[str, 
         }
 
     provider = getattr(llm, "provider", None)
-    max_batch_chars = (
-        CLOUD_REFLECT_BATCH_CHARS
-        if isinstance(provider, str) and provider.lower() != "ollama"
-        else DEFAULT_REFLECT_BATCH_CHARS
+    context_length = await llm.get_context_length()
+    max_batch_chars = compute_reflect_batch_chars(context_length, provider)
+    logger.debug(
+        "Reflection batch budget: %d chars (provider=%s, context_length=%s)",
+        max_batch_chars,
+        provider,
+        context_length,
     )
     batches = partition_sections_for_reflection(
         state.sections,
@@ -121,6 +147,12 @@ async def reflection_node(state: ResearchState, llm: BaseAgentLLM) -> dict[str, 
         sections_to_revise = []
         unresolved_gaps = []
         follow_up_queries = []
+    else:
+        follow_up_queries = _filter_on_topic_queries(
+            follow_up_queries,
+            research_topic=state.research_topic,
+            outline=state.outline,
+        )
 
     logger.info(
         "Reflection audit result across %d batch(es): %d sections to revise, %d follow-up queries generated (next_iter=%d)",

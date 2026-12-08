@@ -13,6 +13,7 @@ from finetuning.dataset import (
     validate_dataset_schema,
 )
 from finetuning.merge_and_export import generate_ollama_modelfile
+from finetuning.train_qlora import resolve_warmup_kwargs
 
 
 def test_qlora_config_loading():
@@ -199,3 +200,15 @@ def test_ollama_modelfile_generation():
         assert 'PARAMETER stop "<|endoftext|>"' in content
         assert "SYSTEM" in content
         assert "DeepSearch-Local" in content
+
+
+def test_resolve_warmup_kwargs_from_yaml():
+    """Verify warmup_ratio in qlora_3b_rtx3050.yaml maps cleanly across Transformers 4.x and 5.x."""
+    with Path("finetuning/configs/qlora_3b_rtx3050.yaml").open("r", encoding="utf-8") as f:
+        config = yaml.safe_load(f)
+
+    train_cfg = config["training"]
+    assert resolve_warmup_kwargs(train_cfg, supports_warmup_ratio=False) == {"warmup_steps": 0.03}
+    assert resolve_warmup_kwargs(train_cfg, supports_warmup_ratio=True) == {"warmup_ratio": 0.03}
+    assert resolve_warmup_kwargs({"warmup_steps": 25}, supports_warmup_ratio=False) == {"warmup_steps": 25}
+    assert resolve_warmup_kwargs({}) == {"warmup_steps": 10}

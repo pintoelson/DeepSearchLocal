@@ -22,6 +22,8 @@ class HybridRetriever:
         rrf_k: int = 60,
     ) -> None:
         """Initialize hybrid retriever with vector store instance and RRF smoothing constant."""
+        if rrf_k < 1:
+            raise ValueError(f"rrf_k must be >= 1, got {rrf_k}")
         self.vector_store = vector_store
         self.rrf_k = rrf_k
 
@@ -103,10 +105,22 @@ class HybridRetriever:
                     )
                 )
 
+            # In local :memory: mode or custom rrf_k != 60, pass parameterized RrfQuery so
+            # qdrant-client honors self.rrf_k (local Fusion.RRF defaults to k=2).
+            # Remote Qdrant Server < 1.17 (such as docker-compose qdrant:v1.12.1) only supports
+            # FusionQuery(Fusion.RRF) (hardcoded k=60).
+            use_parameterized_rrf = self.rrf_k != 60 or getattr(
+                self.vector_store, "use_memory", False
+            )
+            fusion_query: models.FusionQuery | models.RrfQuery = (
+                models.RrfQuery(rrf=models.Rrf(k=self.rrf_k))
+                if use_parameterized_rrf
+                else models.FusionQuery(fusion=models.Fusion.RRF)
+            )
             response = self.vector_store.client.query_points(
                 collection_name=collection_name,
                 prefetch=prefetch_queries,
-                query=models.FusionQuery(fusion=models.Fusion.RRF),
+                query=fusion_query,
                 limit=top_k,
                 with_payload=True,
             )

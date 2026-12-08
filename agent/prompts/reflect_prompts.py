@@ -15,16 +15,17 @@ Return strictly a valid JSON object matching this schema:
 {
   "has_gaps": true,
   "sections_to_revise": [
-    "2. Performance & Power Efficiency"
+    "<section title needing evidence>"
   ],
   "unresolved_gaps": [
-    "Missing exact power draw numbers under AVX-512 workload for Intel Core i9-13900K"
+    "Missing quantitative <metric> comparing <subject A> and <subject B>"
   ],
   "follow_up_queries": [
-    "Intel Core i9-13900K power consumption AVX-512 watts measurement"
+    "<subject> <specific metric> benchmark"
   ]
 }
 
+Keep every query in "follow_up_queries" strictly on-topic for the Research Topic and concise (3 to 6 keywords, never full sentences).
 If all sections are thoroughly grounded, complete, and adequately cited, set "has_gaps" to false, "sections_to_revise" to [], "unresolved_gaps" to [], and "follow_up_queries" to [].
 DO NOT include any Markdown formatting or prose outside the JSON object.
 """
@@ -32,6 +33,24 @@ DO NOT include any Markdown formatting or prose outside the JSON object.
 
 DEFAULT_REFLECT_BATCH_CHARS = 8000
 CLOUD_REFLECT_BATCH_CHARS = 40000
+_REFLECT_OVERHEAD_TOKENS = 1500
+_MIN_REFLECT_INPUT_TOKENS = 512
+_CHARS_PER_TOKEN = 3.1
+
+
+def compute_reflect_batch_chars(
+    context_length: int | None,
+    provider: str | None = None,
+) -> int:
+    """Compute the reflection batch character budget from the model's context window."""
+    if isinstance(provider, str) and provider.lower() != "ollama":
+        return CLOUD_REFLECT_BATCH_CHARS
+    if context_length is None or context_length <= 0:
+        return DEFAULT_REFLECT_BATCH_CHARS
+
+    available_tokens = max(_MIN_REFLECT_INPUT_TOKENS, context_length - _REFLECT_OVERHEAD_TOKENS)
+    budget_chars = int(available_tokens * _CHARS_PER_TOKEN)
+    return max(DEFAULT_REFLECT_BATCH_CHARS, min(budget_chars, CLOUD_REFLECT_BATCH_CHARS))
 
 
 def partition_sections_for_reflection(

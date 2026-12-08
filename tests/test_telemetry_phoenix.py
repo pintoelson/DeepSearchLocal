@@ -14,8 +14,11 @@ from telemetry.manager import TelemetryManager, TraceSession, get_telemetry_mana
 from telemetry.spans import (
     HAS_OTEL,
     embedding_span,
+    langgraph_node_context,
+    llm_span,
     rag_retrieval_span,
     record_embedding_batch,
+    record_llm_result,
     rerank_span,
     tool_span,
 )
@@ -193,3 +196,71 @@ def test_vector_store_add_documents_emits_embedding_span():
     assert attrs["rag.session_id"] == "sess_vec"
     assert len(attrs["embedding.embeddings.0.embedding.vector"]) == 384
     assert "Vector telemetry test content." in attrs["embedding.embeddings.0.embedding.text"]
+
+
+def test_langgraph_node_context_nests_child_spans():
+    """Verify langgraph_node_context attaches the active node span so child spans nest under it."""
+    import uuid
+
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    mgr = TelemetryManager()
+    mgr._tracer_provider = provider
+    tracer = provider.get_tracer("test")
+
+    run_id = uuid.uuid4()
+    with tracer.start_as_current_span("research:session"):
+        node_span = tracer.start_span("search_scrape")
+        handler = MagicMock()
+        handler.get_span.return_value = node_span
+        cb_manager = MagicMock()
+        cb_manager.parent_run_id = run_id
+        cb_manager.handlers = [handler]
+        cb_manager.inheritable_handlers = []
+
+        with (
+            patch("telemetry.spans.get_telemetry_manager", return_value=mgr),
+            langgraph_node_context({"callbacks": cb_manager}),
+            tool_span("web_search", {"query": "rag"}),
+        ):
+            pass
+        node_span.end()
+
+    finished = {s.name: s for s in exporter.get_finished_spans()}
+    assert finished["tool:web_search"].parent.span_id == finished["search_scrape"].context.span_id
+    assert finished["tool:web_search"].parent.span_id != finished["research:session"].context.span_id
+
+
+def test_llm_span_records_openinference_tokens():
+    """Verify llm_span and record_llm_result emit OpenInference LLM attributes and token counts."""
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    mgr = TelemetryManager()
+    mgr._tracer_provider = provider
+
+    with (
+        patch("telemetry.spans.get_telemetry_manager", return_value=mgr),
+        llm_span(
+            model_name="qwen2.5:3b",
+            provider="ollama",
+            messages=[{"role": "user", "content": "Summarize RAG"}],
+            invocation_params={"temperature": 0.2},
+        ) as span,
+    ):
+        record_llm_result(span, output_text="RAG combines retrieval and generation.", prompt_tokens=12, completion_tokens=8)
+
+    finished = exporter.get_finished_spans()
+    assert len(finished) == 1
+    attrs = dict(finished[0].attributes or {})
+    assert attrs["openinference.span.kind"] == "LLM"
+    assert attrs["llm.model_name"] == "qwen2.5:3b"
+    assert attrs["llm.provider"] == "ollama"
+    assert attrs["llm.input_messages.0.message.role"] == "user"
+    assert attrs["llm.input_messages.0.message.content"] == "Summarize RAG"
+    assert attrs["llm.output_messages.0.message.role"] == "assistant"
+    assert attrs["llm.output_messages.0.message.content"] == "RAG combines retrieval and generation."
+    assert attrs["llm.token_count.prompt"] == 12
+    assert attrs["llm.token_count.completion"] == 8
+    assert attrs["llm.token_count.total"] == 20

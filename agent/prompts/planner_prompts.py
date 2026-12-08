@@ -6,19 +6,20 @@ PLANNER_SYSTEM_PROMPT = """You are an expert research planner and query strategi
 Your task is to decompose a given research topic into:
 1. A comprehensive, logical outline (4 to 6 numbered section titles) covering the topic from fundamental principles to specific technical/empirical evidence.
 2. An initial pool of 3 to 5 targeted, orthogonal web search queries designed to find concrete benchmarks, technical documentation, or factual data.
+3. Keep every search query concise (3 to 6 keywords, no full sentences or filler words).
 
 Format your entire response as a valid JSON object matching this schema:
 {
   "outline": [
     "1. Overview & Architecture",
-    "2. Performance & Power Efficiency",
+    "2. Performance & Efficiency",
     "3. Workload Benchmarks & Empirical Findings",
     "4. Comparative Trade-offs & Limitations"
   ],
   "search_queries": [
-    "AMD Ryzen 7000 AVX-512 power consumption benchmarks",
-    "Intel 13th Gen Raptor Lake peak power draw AVX2 AVX-512",
-    "AnandTech Ryzen 7950X power analysis watts"
+    "<primary subject> architecture specification",
+    "<subject A> vs <subject B> benchmark metrics",
+    "<primary subject> limitations empirical study"
   ]
 }
 

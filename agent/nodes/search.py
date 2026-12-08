@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from itertools import zip_longest
 import logging
+from itertools import zip_longest
 from typing import Any
 
 from agent.state import ResearchState
@@ -163,24 +163,25 @@ async def search_scrape_node(
         except Exception as e:  # noqa: BLE001
             logger.warning("Search query failed for '%s': %s", query, e)
 
-    # 2. Balance and select top novel relevant pages to scrape
+    # 2. Balance and select novel relevant pages, continuing past failed/403 scrapes until target met
     discovered_results = _rank_candidates_round_robin(
         per_query_results=per_query_results,
         topic=state.research_topic,
         already_scraped=state.scraped_urls,
     )
-    candidates_to_scrape = discovered_results[:max_pages_to_scrape]
     logger.info(
-        "Discovered %d novel candidate URLs across %d queries. Scraping top %d pages.",
+        "Discovered %d novel candidate URLs across %d queries (target=%d readable pages).",
         len(discovered_results),
         len(queries_to_run),
-        len(candidates_to_scrape),
+        max_pages_to_scrape,
     )
 
     raw_documents: list[dict[str, Any]] = []
     newly_scraped_urls: set[str] = set()
 
-    for item in candidates_to_scrape:
+    for item in discovered_results:
+        if len(raw_documents) >= max_pages_to_scrape:
+            break
         url = item.url
         title = item.title
         try:

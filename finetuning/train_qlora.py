@@ -18,6 +18,7 @@ Key Architectural & Memory Components:
 from __future__ import annotations
 
 import argparse
+import inspect
 import os
 from pathlib import Path
 from typing import Any
@@ -68,6 +69,31 @@ def load_config(config_path: str) -> dict[str, Any]:
         raise FileNotFoundError(f"Configuration file not found at: {path}")
     with path.open("r", encoding="utf-8") as f:
         return yaml.safe_load(f)
+
+
+def resolve_warmup_kwargs(
+    train_cfg: dict[str, Any],
+    supports_warmup_ratio: bool | None = None,
+) -> dict[str, int | float]:
+    """Map YAML warmup_steps/warmup_ratio to TrainingArguments across Transformers 4.x and 5.x."""
+    if supports_warmup_ratio is None:
+        supports_warmup_ratio = (
+            "warmup_ratio" in inspect.signature(TrainingArguments.__init__).parameters
+        )
+
+    raw_steps = train_cfg.get("warmup_steps")
+    if raw_steps is not None:
+        steps_val = float(raw_steps)
+        if 0.0 < steps_val < 1.0:
+            return {"warmup_ratio": steps_val} if supports_warmup_ratio else {"warmup_steps": steps_val}
+        return {"warmup_steps": int(steps_val)}
+
+    raw_ratio = train_cfg.get("warmup_ratio")
+    if raw_ratio is not None:
+        ratio_val = float(raw_ratio)
+        return {"warmup_ratio": ratio_val} if supports_warmup_ratio else {"warmup_steps": ratio_val}
+
+    return {"warmup_steps": 10}
 
 
 def train(
@@ -215,7 +241,6 @@ def train(
         gradient_accumulation_steps=grad_accum,
         learning_rate=lr,
         lr_scheduler_type=train_cfg.get("lr_scheduler_type", "cosine"),
-        warmup_steps=int(train_cfg.get("warmup_steps", 10)),
         num_train_epochs=num_epochs,
         max_steps=max_steps,
         logging_steps=int(train_cfg.get("logging_steps", 10)),
@@ -228,6 +253,7 @@ def train(
         dataloader_pin_memory=False,
         remove_unused_columns=False,
         report_to="none",
+        **resolve_warmup_kwargs(train_cfg),
     )
 
     trainer = Trainer(

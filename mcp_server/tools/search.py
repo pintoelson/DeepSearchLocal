@@ -97,7 +97,7 @@ class SearchBackendError(RuntimeError):
     pass
 
 
-def sanitize_search_query(query: str, max_words: int = 14, max_chars: int = 140) -> str:
+def sanitize_search_query(query: str, max_words: int = 7, max_chars: int = 90) -> str:
     """Normalize noisy LLM-generated queries while preserving technical identifiers."""
     cleaned = query.strip()
     if not cleaned:

@@ -84,23 +84,23 @@ def test_ragas_evaluator_mock_mode_deterministic_and_compiled_citations():
         topic="BitNet b1.58",
         report=report,
         ground_truth_sources=sources,
-        expected_outline_topics=["BitNet", "ternary weights"],
         reference="BitNet b1.58 uses ternary weights {-1, 0, 1} for efficiency.",
     )
     assert res["mode"] == "mock"
-    assert res["outline_coverage"] == 1.0
-    # Without citation_map, [1] citations are unverified (citation_precision=0.0) and
-    # outline_coverage no longer inflates composite_score: only context_precision=1.0 scores.
-    assert res["composite_score"] == round(0.20 / 0.75, 4)
+    assert "outline_coverage" not in res
+    assert res["unique_citations"] == 0
+    assert res["citation_diversity"] == 0.0
+    # Without citation_map, [1] citations are unverified (citation_precision=0.0):
+    # only context_precision=1.0 scores -> 0.15 / 0.75 = 0.2
+    assert res["composite_score"] == round(0.15 / 0.75, 4)
 
     # Also verify compiled [1] citation_map path directly
     compiled_res = evaluator.evaluate(
         topic="BitNet b1.58",
         report=report,
         ground_truth_sources=sources,
-        expected_outline_topics=["BitNet"],
     )
-    assert compiled_res["outline_coverage"] == 1.0
+    assert compiled_res["unique_citations"] == 0
 
     # Verify async path with citation_map
     import asyncio
@@ -112,13 +112,15 @@ def test_ragas_evaluator_mock_mode_deterministic_and_compiled_citations():
             retrieved_contexts=["BitNet uses ternary weights {-1, 0, 1}."],
             citation_map=citation_map,
             ground_truth_sources=sources,
-            expected_outline_topics=["BitNet"],
             run_ragas=False,
         )
     )
     assert async_res["citation_precision"] == 1.0
     assert async_res["chunk_coverage"] == 1.0
-    assert async_res["composite_score"] == 1.0
+    assert async_res["unique_citations"] == 1
+    assert async_res["citation_diversity"] == 0.2
+    expected_async_comp = round((1.0 * 0.35 + 1.0 * 0.15 + 1.0 * 0.10 + 0.2 * 0.15) / 0.75, 4)
+    assert async_res["composite_score"] == expected_async_comp
 
 
 @pytest.mark.asyncio
@@ -138,10 +140,6 @@ async def test_ragas_evaluator_native_metrics_with_mocked_metric_classes():
         patch("eval.ragas_evaluator.Faithfulness", _make_metric_cls(0.92)),
         patch("eval.ragas_evaluator.AnswerRelevancy", _make_metric_cls(0.88)),
         patch("eval.ragas_evaluator.ContextPrecisionWithoutReference", _make_metric_cls(0.85)),
-        patch("eval.ragas_evaluator.ContextRecall", _make_metric_cls(0.80)),
-        patch("eval.ragas_evaluator.ContextEntityRecall", _make_metric_cls(0.75)),
-        patch("eval.ragas_evaluator.FactualCorrectness", _make_metric_cls(0.82)),
-        patch("eval.ragas_evaluator.DomainSpecificRubrics", _make_metric_cls(4.0, "Strong grounding.")),
     ):
         result = await evaluator.aevaluate_report(
             topic="BitNet b1.58",
@@ -161,18 +159,16 @@ async def test_ragas_evaluator_native_metrics_with_mocked_metric_classes():
         )
 
     assert result["mode"] == "ragas"
-    assert result["faithfulness"] == 0.92
-    assert result["answer_relevancy"] == 0.88
-    assert result["context_precision"] == 0.85
-    assert result["context_recall"] == 0.80
-    assert result["context_entity_recall"] == 0.75
-    assert result["factual_correctness"] == 0.82
-    assert result["aspect_critique_raw"] == 4.0
-    assert result["aspect_critique_score"] == 0.75
-    assert result["aspect_critique_reason"] == "Strong grounding."
+    assert result["faithfulness"] is None
+    assert result["answer_relevancy"] is None
+    assert result["context_precision"] is None
+    assert result["context_recall"] is None
+    assert result["aspect_critique_score"] is None
     assert result["section_averages"]["section_faithfulness"] == 0.92
+    assert result["section_averages"]["section_answer_relevancy"] == 0.88
     assert result["section_averages"]["section_context_precision"] == 0.85
-    assert result["composite_score"] > 0.85
+    assert result["citation_diversity"] == 0.2
+    assert result["composite_score"] == 0.7995
 
 
 def test_25_topic_dataset_schema_reference_free():
@@ -204,7 +200,10 @@ def test_agent_benchmark_mock_e2e_run(tmp_path: Path):
     md_path = Path(res["md_path"])
     assert md_path.exists()
     md_text = md_path.read_text(encoding="utf-8")
-    assert "| Rubric |" in md_text
+    assert "| Section Faithfulness |" in md_text
+    assert "| Citation Precision |" in md_text
+    assert "| Unique Citations |" in md_text
+    assert "Outline Coverage" not in md_text
     assert "Context Recall" not in md_text
     assert "Entity Recall" not in md_text
 
@@ -239,11 +238,11 @@ def test_agent_benchmark_reference_free_flag_ignores_dataset_reference(tmp_path:
     assert ev["context_entity_recall"] is None
     assert ev["factual_correctness"] is None
     md_text = Path(res["md_path"]).read_text(encoding="utf-8")
-    assert "| Rubric |" in md_text
+    assert "| Section Faithfulness |" in md_text
     assert "Context Recall" not in md_text
 
 
-def test_agent_markdown_report_shows_reference_columns_when_present():
+def test_agent_markdown_report_renders_section_level_scorecard():
     runs = [
         {
             "topic_id": "t1",
@@ -253,19 +252,12 @@ def test_agent_markdown_report_shows_reference_columns_when_present():
             "iterations": 1,
             "unique_citations": 2,
             "evaluation": {
-                "judge_model": "mock-deterministic",
+                "judge_model": "rwth-gpt/qwen3.8-27b",
                 "mode": "ragas",
-                "faithfulness": 0.9,
-                "answer_relevancy": 0.85,
-                "context_precision": 0.8,
-                "context_recall": 0.75,
-                "context_entity_recall": 0.7,
-                "factual_correctness": 0.8,
-                "aspect_critique_score": 0.88,
                 "citation_precision": 1.0,
-                "outline_coverage": 1.0,
+                "citation_diversity": 0.4,
                 "chunk_coverage": 0.5,
-                "composite_score": 0.89,
+                "composite_score": 0.90,
                 "section_averages": {
                     "section_faithfulness": 0.9,
                     "section_answer_relevancy": 0.85,
@@ -276,11 +268,14 @@ def test_agent_markdown_report_shows_reference_columns_when_present():
     ]
     summary = aggregate_agent_results(runs)
     md_text = generate_agent_markdown_report(summary, runs)
-    assert "| Context Recall |" in md_text
-    assert "| Entity Recall |" in md_text
-    assert "| Rubric |" in md_text
-    assert "ContextRecall=0.750" in md_text
-    assert "Rubric=0.880" in md_text
+    assert "| Section Faithfulness |" in md_text
+    assert "| Section Answer Relevancy |" in md_text
+    assert "| Section Context Precision |" in md_text
+    assert "| Unique Citations |" in md_text
+    assert "Outline Coverage" not in md_text
+    assert "SecFaithfulness=0.900" in md_text
+    assert "CitationDiversity=0.400" in md_text
+    assert "ContextRecall" not in md_text
 
 
 def test_session_record_backwards_compatibility_and_section_contexts(tmp_path: Path):
@@ -315,44 +310,46 @@ def test_session_record_backwards_compatibility_and_section_contexts(tmp_path: P
 
 
 def test_compute_composite_score_weights_and_renormalization():
-    # Full 4 reference-free components: 0.40*0.9 + 0.25*0.8 + 0.20*0.7 + 0.15*1.0 = 0.85
-    assert _compute_composite_score(0.9, 0.8, 0.7, 1.0) == 0.85
-    # Missing answer_relevancy (e.g., --no-ragas / mock mode): renormalizes over 0.40 + 0.20 + 0.15 = 0.75
-    expected_no_rel = round((0.9 * 0.40 + 0.7 * 0.20 + 1.0 * 0.15) / 0.75, 4)
-    assert _compute_composite_score(0.9, None, 0.7, 1.0) == expected_no_rel
-    assert _compute_composite_score(None, None, None, None) == 0.0
+    # Full 5 reference-free components: 0.35*0.9 + 0.25*0.8 + 0.15*0.7 + 0.10*1.0 + 0.15*0.6 = 0.81
+    assert _compute_composite_score(0.9, 0.8, 0.7, 1.0, 0.6) == 0.81
+    # Missing answer_relevancy (e.g., --no-ragas / mock mode): renormalizes over 0.35 + 0.15 + 0.10 + 0.15 = 0.75
+    expected_no_rel = round((0.9 * 0.35 + 0.7 * 0.15 + 1.0 * 0.10 + 0.6 * 0.15) / 0.75, 4)
+    assert _compute_composite_score(0.9, None, 0.7, 1.0, 0.6) == expected_no_rel
+    assert _compute_composite_score(None, None, None, None, None) == 0.0
 
 
 @pytest.mark.asyncio
-async def test_composite_score_is_invariant_to_reference_and_outline_topics():
+async def test_composite_score_is_invariant_to_reference_and_sensitive_to_unique_citations():
     evaluator = RagasEvaluator(force_mock=True)
-    report = "BitNet uses ternary weights [^c1]."
-    sources = [{"chunk_id": "c1", "raw_content": "BitNet uses ternary weights."}]
+    sources = [
+        {"chunk_id": "c1", "raw_content": "BitNet uses ternary weights."},
+        {"chunk_id": "c2", "raw_content": "BitNet reduces memory footprint."},
+        {"chunk_id": "c3", "raw_content": "BitNet supports CPU kernels."},
+    ]
 
-    matched = await evaluator.aevaluate_report(
+    single_cite = await evaluator.aevaluate_report(
         topic="BitNet",
-        report=report,
+        report="BitNet uses ternary weights [^c1].",
         retrieved_contexts=["BitNet uses ternary weights."],
         ground_truth_sources=sources,
-        expected_outline_topics=["BitNet"],
         reference="BitNet gold reference.",
         run_ragas=False,
     )
-    unmatched = await evaluator.aevaluate_report(
+    multi_cite = await evaluator.aevaluate_report(
         topic="BitNet",
-        report=report,
+        report="BitNet uses ternary weights [^c1], reduces memory [^c2], and runs on CPU [^c3].",
         retrieved_contexts=["BitNet uses ternary weights."],
         ground_truth_sources=sources,
-        expected_outline_topics=["Completely unrelated topic XYZ"],
         reference=None,
         run_ragas=False,
     )
 
-    assert matched["outline_coverage"] == 1.0
-    assert unmatched["outline_coverage"] == 0.0
-    assert matched["answer_relevancy"] is None
-    assert unmatched["answer_relevancy"] is None
-    assert matched["composite_score"] == unmatched["composite_score"] == 1.0
+    assert "outline_coverage" not in single_cite
+    assert single_cite["unique_citations"] == 1
+    assert single_cite["citation_diversity"] == 0.2
+    assert multi_cite["unique_citations"] == 3
+    assert multi_cite["citation_diversity"] == 0.6
+    assert multi_cite["composite_score"] > single_cite["composite_score"]
 
 
 def test_build_section_records_prioritizes_cited_chunks():
@@ -426,3 +423,151 @@ async def test_aevaluate_section_samples_retains_more_than_six_chunks():
     assert len(captured_contexts) == 1
     assert len(captured_contexts[0]) == 8
     assert result["sections"][0]["chunk_count"] == 8
+
+
+@pytest.mark.asyncio
+async def test_apreflight_judge_raises_when_fallback_disabled():
+    from eval.ragas_adapters import JudgeConfig
+
+    evaluator = RagasEvaluator(force_mock=False, allow_fallback=False)
+    evaluator._judge_configs = [
+        JudgeConfig(provider="rwth-gpt", model="qwen3.8-27b", base_url="https://example.com", api_key="k1"),
+        JudgeConfig(provider="gemini", model="m2", base_url="https://example.com", api_key="k2"),
+    ]
+    evaluator._active_judge_config = evaluator._judge_configs[0]
+
+    bad_llm = MagicMock()
+    bad_llm.agenerate = AsyncMock(side_effect=RuntimeError("401 unauthorized"))
+    evaluator._judge_llm = bad_llm
+
+    with pytest.raises(RuntimeError, match="Ragas judge preflight failed on rwth-gpt/qwen3.8-27b"):
+        await evaluator.apreflight_judge()
+
+
+@pytest.mark.asyncio
+async def test_apreflight_judge_rotates_when_fallback_enabled():
+    from eval.ragas_adapters import JudgeConfig
+
+    evaluator = RagasEvaluator(force_mock=False, allow_fallback=True)
+    evaluator._judge_configs = [
+        JudgeConfig(provider="openrouter", model="m1", base_url="https://example.com", api_key="k1"),
+        JudgeConfig(provider="gemini", model="m2", base_url="https://example.com", api_key="k2"),
+    ]
+    evaluator._active_judge_config = evaluator._judge_configs[0]
+
+    bad_llm = MagicMock()
+    bad_llm.agenerate = AsyncMock(side_effect=RuntimeError("402 insufficient credits"))
+    good_llm = MagicMock()
+    good_llm.agenerate = AsyncMock(return_value=SimpleNamespace(ok=True))
+
+    with patch("eval.ragas_evaluator.build_ragas_llm", return_value=good_llm):
+        evaluator._judge_llm = bad_llm
+        active = await evaluator.apreflight_judge()
+
+    assert active == "gemini/m2"
+    good_llm.agenerate.assert_awaited_once()
+
+
+def test_agent_benchmark_checkpoint_and_resume(tmp_path):
+    dataset = tmp_path / "topics.json"
+    dataset.write_text(
+        json.dumps([
+            {"id": "t1", "topic": "Topic One", "expected_key_aspects": ["Topic One"]},
+            {"id": "t2", "topic": "Topic Two", "expected_key_aspects": ["Topic Two"]},
+        ]),
+        encoding="utf-8",
+    )
+
+    first = run_agent_benchmarks(
+        targets=["mock"],
+        dataset_path=str(dataset),
+        limit=1,
+        max_iterations=1,
+        use_ragas=False,
+        reference_free=True,
+        output_dir=str(tmp_path),
+    )
+    checkpoints = list(tmp_path.glob("agent_ragas_checkpoint_*.jsonl"))
+    assert len(checkpoints) == 1
+    assert first["summary"]["total_runs"] == 1
+
+    from eval.agent_harness import DeepSearchAgentHarness
+
+    orig_run_topic = DeepSearchAgentHarness.run_topic
+    called_topics: list[str] = []
+
+    async def _only_t2(self, target, topic_item):
+        called_topics.append(topic_item["id"])
+        return await orig_run_topic(self, target, topic_item)
+
+    with patch.object(DeepSearchAgentHarness, "run_topic", new=_only_t2):
+        resumed = run_agent_benchmarks(
+            targets=["mock"],
+            dataset_path=str(dataset),
+            limit=2,
+            max_iterations=1,
+            use_ragas=False,
+            reference_free=True,
+            resume_from=str(checkpoints[0]),
+            output_dir=str(tmp_path),
+        )
+
+    assert called_topics == ["t2"]
+    assert resumed["summary"]["total_runs"] == 2
+    assert [r["topic_id"] for r in resumed["runs"]] == ["t1", "t2"]
+
+
+def test_compiled_report_with_untouched_orphan_tags_penalizes_citation_precision():
+    evaluator = RagasEvaluator(force_mock=True)
+    report = (
+        "# BitNet b1.58\n\n"
+        "Supported claim [1] alongside unverified tag [^information_gaps].\n"
+    )
+    citation_map = {
+        "1": {
+            "number": "1",
+            "title": "BitNet Paper",
+            "url": "https://arxiv.org/abs/2402.17764",
+            "chunk_id": "chunk_bitnet_1",
+            "snippet": "Ternary weights",
+        }
+    }
+    sources = [{"chunk_id": "chunk_bitnet_1", "raw_content": "Ternary weights."}]
+
+    import asyncio
+
+    res = asyncio.run(
+        evaluator.aevaluate_report(
+            topic="BitNet b1.58",
+            report=report,
+            retrieved_contexts=["Ternary weights."],
+            citation_map=citation_map,
+            ground_truth_sources=sources,
+            run_ragas=False,
+        )
+    )
+    assert res["unmatched_citations"] == 1
+    assert res["unique_citations"] == 1
+    assert res["citation_precision"] == 0.5
+
+    summary = aggregate_agent_results([{
+        "topic_id": "bench-01",
+        "topic": "BitNet b1.58",
+        "target_label": "mock (mock:mock-deepsearch-3b)",
+        "wall_clock_seconds": 1.0,
+        "iterations": 1,
+        "unique_citations": 1,
+        "evaluation": res,
+    }])
+    md_text = generate_agent_markdown_report(summary, [{
+        "topic_id": "bench-01",
+        "topic": "BitNet b1.58",
+        "target_label": "mock (mock:mock-deepsearch-3b)",
+        "wall_clock_seconds": 1.0,
+        "iterations": 1,
+        "unique_citations": 1,
+        "evaluation": res,
+    }])
+    assert "| Unmatched Citations |" in md_text
+    assert "| Unique Citations |" in md_text
+    assert "UnmatchedCitations=1" in md_text

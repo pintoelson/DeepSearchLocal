@@ -1,4 +1,10 @@
-"""Dual-engine LLM client wrapper supporting Ollama and vLLM via OpenAI-compatible API."""
+"""Standalone dual-engine LLM client wrapper supporting Ollama and vLLM via OpenAI-compatible API.
+
+Note: Live research execution in ``api/routes/research.py`` uses ``agent.llm.AgentLLM``
+(supporting Ollama, OpenAI, OpenRouter, Anthropic, Custom, streaming contextvars, and
+OpenInference spans), while ``LocalLLMClient`` provides a reusable async Ollama/vLLM
+OpenAI-normalizing helper.
+"""
 
 from __future__ import annotations
 

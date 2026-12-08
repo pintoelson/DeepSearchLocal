@@ -16,6 +16,8 @@ from typing import Any
 
 import httpx
 
+from telemetry.spans import llm_span, record_llm_result
+
 logger = logging.getLogger(__name__)
 
 
@@ -191,6 +193,10 @@ class BaseAgentLLM(ABC):
     ) -> str:
         """Asynchronously generate a completion response from ChatML messages."""
 
+    async def get_context_length(self) -> int | None:
+        """Return the model's effective context window in tokens, or None if unknown."""
+        return None
+
     def generate(
         self,
         messages: list[dict[str, str]],
@@ -207,6 +213,9 @@ class BaseAgentLLM(ABC):
 
 class AgentLLM(BaseAgentLLM):
     """Unified LLM client communicating with Ollama REST API or OpenAI-compatible endpoints."""
+
+    _MAX_OLLAMA_NUM_CTX = 32768
+    _context_length_cache: dict[tuple[str, str], int] = {}
 
     def __init__(
         self,
@@ -240,6 +249,50 @@ class AgentLLM(BaseAgentLLM):
         else:
             self.base_url = "https://api.openai.com/v1"
 
+    @staticmethod
+    def _parse_ollama_context_length(show_payload: dict[str, Any]) -> int | None:
+        """Extract effective context window from an Ollama /api/show response."""
+        parameters = show_payload.get("parameters")
+        if isinstance(parameters, str):
+            match = re.search(r"(?m)^\s*num_ctx\s+(\d+)\b", parameters)
+            if match:
+                val = int(match.group(1))
+                if val > 0:
+                    return val
+
+        model_info = show_payload.get("model_info")
+        if isinstance(model_info, dict):
+            for key, value in model_info.items():
+                if isinstance(key, str) and key.endswith(".context_length") and isinstance(value, int) and value > 0:
+                    return value
+
+        return None
+
+    async def get_context_length(self) -> int | None:
+        """Query Ollama /api/show for the model's effective context window in tokens."""
+        if self.provider != "ollama":
+            return None
+
+        cache_key = (self.base_url, self.model)
+        if cache_key in self._context_length_cache:
+            return self._context_length_cache[cache_key]
+
+        url = f"{self.base_url}/api/show"
+        try:
+            async with httpx.AsyncClient(timeout=min(self.timeout, 5.0)) as client:
+                response = await client.post(url, json={"model": self.model})
+                response.raise_for_status()
+                data = response.json()
+            if isinstance(data, dict):
+                ctx_len = self._parse_ollama_context_length(data)
+                if ctx_len is not None:
+                    self._context_length_cache[cache_key] = ctx_len
+                    return ctx_len
+        except Exception as e:  # noqa: BLE001
+            logger.debug("Failed to query Ollama /api/show for '%s': %s", self.model, e)
+
+        return None
+
     async def agenerate(
         self,
         messages: list[dict[str, str]],
@@ -247,159 +300,218 @@ class AgentLLM(BaseAgentLLM):
         max_tokens: int = 1500,
     ) -> str:
         """Query LLM endpoint asynchronously."""
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
-            if self.provider == "ollama":
-                url = f"{self.base_url}/api/chat"
-                stream = self.token_callback is not None
-                payload: dict[str, Any] = {
-                    "model": self.model,
-                    "messages": messages,
-                    "stream": stream,
-                    "options": {
-                        "temperature": temperature,
-                        "num_predict": max_tokens,
-                        "stop": ["<|im_end|>", "<|endoftext|>"],
-                    },
-                }
-                if (
-                    self.model.lower().startswith("qwen3.5")
-                    and os.getenv("OLLAMA_DISABLE_THINKING", "true").lower() in ("true", "1", "yes")
-                ):
-                    payload["think"] = False
-                headers = {"Content-Type": "application/json"}
+        invocation_params = {
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+            "stream": self.token_callback is not None,
+        }
+        with llm_span(
+            model_name=self.model,
+            provider=self.provider,
+            messages=messages,
+            invocation_params=invocation_params,
+        ) as span:
+            output_text = ""
+            prompt_tokens: int | None = None
+            completion_tokens: int | None = None
+            total_tokens: int | None = None
 
-                if not stream:
-                    response = await client.post(url, json=payload, headers=headers)
-                    response.raise_for_status()
-                    data = response.json()
-                    return data.get("message", {}).get("content", "")
+            async with httpx.AsyncClient(timeout=self.timeout) as client:
+                if self.provider == "ollama":
+                    url = f"{self.base_url}/api/chat"
+                    stream = self.token_callback is not None
+                    payload: dict[str, Any] = {
+                        "model": self.model,
+                        "messages": messages,
+                        "stream": stream,
+                        "options": {
+                            "temperature": temperature,
+                            "num_predict": max_tokens,
+                            "stop": ["<|im_end|>", "<|endoftext|>"],
+                        },
+                    }
+                    cached_ctx = self._context_length_cache.get((self.base_url, self.model))
+                    if cached_ctx and cached_ctx > 4096:
+                        payload["options"]["num_ctx"] = min(cached_ctx, self._MAX_OLLAMA_NUM_CTX)
+                    if (
+                        self.model.lower().startswith("qwen3.5")
+                        and os.getenv("OLLAMA_DISABLE_THINKING", "true").lower() in ("true", "1", "yes")
+                    ):
+                        payload["think"] = False
+                    headers = {"Content-Type": "application/json"}
 
-                # Streaming mode
-                accumulated: list[str] = []
-                async with client.stream("POST", url, json=payload, headers=headers) as response:
-                    response.raise_for_status()
-                    async for line in response.aiter_lines():
-                        line = line.strip()
-                        if not line:
-                            continue
-                        try:
-                            chunk = json.loads(line)
-                        except json.JSONDecodeError:
-                            continue
-                        token = chunk.get("message", {}).get("content", "")
-                        if token:
-                            accumulated.append(token)
-                            if self.token_callback:
-                                await _invoke_token_callback(self.token_callback, token)
-                        if chunk.get("done", False):
-                            break
-                return "".join(accumulated)
-
-            if self.provider == "anthropic":
-                url = _resolve_anthropic_messages_url(self.base_url)
-                stream = self.token_callback is not None
-                system_parts = [m["content"] for m in messages if m.get("role") == "system" and m.get("content")]
-                chat_messages = [
-                    {"role": m["role"], "content": m["content"]}
-                    for m in messages
-                    if m.get("role") != "system"
-                ]
-                payload: dict[str, Any] = {
-                    "model": self.model,
-                    "messages": chat_messages,
-                    "max_tokens": max_tokens,
-                    "temperature": temperature,
-                    "stream": stream,
-                }
-                if system_parts:
-                    payload["system"] = "\n\n".join(system_parts)
-
-                headers = {
-                    "Content-Type": "application/json",
-                    "anthropic-version": "2023-06-01",
-                }
-                if self.api_key:
-                    headers["x-api-key"] = self.api_key
-
-                if not stream:
-                    response = await client.post(url, json=payload, headers=headers)
-                    response.raise_for_status()
-                    data = response.json()
-                    return "".join(
-                        block.get("text", "")
-                        for block in data.get("content", [])
-                        if block.get("type") == "text"
-                    )
-
-                accumulated = []
-                async with client.stream("POST", url, json=payload, headers=headers) as response:
-                    response.raise_for_status()
-                    async for line in response.aiter_lines():
-                        line = line.strip()
-                        if not line or not line.startswith("data: "):
-                            continue
-                        data_str = line[6:].strip()
-                        try:
-                            chunk = json.loads(data_str)
-                        except json.JSONDecodeError:
-                            continue
-                        if chunk.get("type") == "content_block_delta":
-                            delta = chunk.get("delta", {})
-                            if delta.get("type") == "text_delta":
-                                token = delta.get("text", "")
+                    if not stream:
+                        response = await client.post(url, json=payload, headers=headers)
+                        response.raise_for_status()
+                        data = response.json()
+                        output_text = data.get("message", {}).get("content", "")
+                        prompt_tokens = data.get("prompt_eval_count")
+                        completion_tokens = data.get("eval_count")
+                    else:
+                        accumulated: list[str] = []
+                        async with client.stream("POST", url, json=payload, headers=headers) as response:
+                            response.raise_for_status()
+                            async for line in response.aiter_lines():
+                                line = line.strip()
+                                if not line:
+                                    continue
+                                try:
+                                    chunk = json.loads(line)
+                                except json.JSONDecodeError:
+                                    continue
+                                token = chunk.get("message", {}).get("content", "")
                                 if token:
                                     accumulated.append(token)
                                     if self.token_callback:
                                         await _invoke_token_callback(self.token_callback, token)
-                return "".join(accumulated)
+                                if chunk.get("done", False):
+                                    if chunk.get("prompt_eval_count") is not None:
+                                        prompt_tokens = chunk.get("prompt_eval_count")
+                                    if chunk.get("eval_count") is not None:
+                                        completion_tokens = chunk.get("eval_count")
+                                    break
+                        output_text = "".join(accumulated)
 
-            # OpenAI-compatible (/v1/chat/completions)
-            url = _resolve_openai_chat_url(self.base_url)
+                elif self.provider == "anthropic":
+                    url = _resolve_anthropic_messages_url(self.base_url)
+                    stream = self.token_callback is not None
+                    system_parts = [m["content"] for m in messages if m.get("role") == "system" and m.get("content")]
+                    chat_messages = [
+                        {"role": m["role"], "content": m["content"]}
+                        for m in messages
+                        if m.get("role") != "system"
+                    ]
+                    payload = {
+                        "model": self.model,
+                        "messages": chat_messages,
+                        "max_tokens": max_tokens,
+                        "temperature": temperature,
+                        "stream": stream,
+                    }
+                    if system_parts:
+                        payload["system"] = "\n\n".join(system_parts)
 
-            stream = self.token_callback is not None
-            payload = {
-                "model": self.model,
-                "messages": messages,
-                "temperature": temperature,
-                "max_tokens": max_tokens,
-                "stream": stream,
-                "stop": ["<|im_end|>", "<|endoftext|>"],
-            }
-            headers = {"Content-Type": "application/json"}
-            if self.api_key:
-                headers["Authorization"] = f"Bearer {self.api_key}"
+                    headers = {
+                        "Content-Type": "application/json",
+                        "anthropic-version": "2023-06-01",
+                    }
+                    if self.api_key:
+                        headers["x-api-key"] = self.api_key
 
-            if not stream:
-                response = await client.post(url, json=payload, headers=headers)
-                response.raise_for_status()
-                data = response.json()
-                return data["choices"][0]["message"]["content"]
+                    if not stream:
+                        response = await client.post(url, json=payload, headers=headers)
+                        response.raise_for_status()
+                        data = response.json()
+                        usage = data.get("usage") or {}
+                        prompt_tokens = usage.get("input_tokens")
+                        completion_tokens = usage.get("output_tokens")
+                        output_text = "".join(
+                            block.get("text", "")
+                            for block in data.get("content", [])
+                            if block.get("type") == "text"
+                        )
+                    else:
+                        accumulated = []
+                        async with client.stream("POST", url, json=payload, headers=headers) as response:
+                            response.raise_for_status()
+                            async for line in response.aiter_lines():
+                                line = line.strip()
+                                if not line or not line.startswith("data: "):
+                                    continue
+                                data_str = line[6:].strip()
+                                try:
+                                    chunk = json.loads(data_str)
+                                except json.JSONDecodeError:
+                                    continue
+                                chunk_type = chunk.get("type")
+                                if chunk_type == "message_start":
+                                    usage = (chunk.get("message") or {}).get("usage") or {}
+                                    if usage.get("input_tokens") is not None:
+                                        prompt_tokens = usage.get("input_tokens")
+                                elif chunk_type == "message_delta":
+                                    usage = chunk.get("usage") or {}
+                                    if usage.get("output_tokens") is not None:
+                                        completion_tokens = usage.get("output_tokens")
+                                elif chunk_type == "content_block_delta":
+                                    delta = chunk.get("delta", {})
+                                    if delta.get("type") == "text_delta":
+                                        token = delta.get("text", "")
+                                        if token:
+                                            accumulated.append(token)
+                                            if self.token_callback:
+                                                await _invoke_token_callback(self.token_callback, token)
+                        output_text = "".join(accumulated)
 
-            # Streaming mode
-            accumulated: list[str] = []
-            async with client.stream("POST", url, json=payload, headers=headers) as response:
-                response.raise_for_status()
-                async for line in response.aiter_lines():
-                    line = line.strip()
-                    if not line:
-                        continue
-                    if line.startswith("data: "):
-                        data_str = line[6:].strip()
-                        if data_str == "[DONE]":
-                            break
-                        try:
-                            chunk = json.loads(data_str)
-                        except json.JSONDecodeError:
-                            continue
-                        choices = chunk.get("choices", [])
-                        if choices:
-                            delta = choices[0].get("delta", {})
-                            token = delta.get("content", "")
-                            if token:
-                                accumulated.append(token)
-                                if self.token_callback:
-                                    await _invoke_token_callback(self.token_callback, token)
-            return "".join(accumulated)
+                else:
+                    # OpenAI-compatible (/v1/chat/completions)
+                    url = _resolve_openai_chat_url(self.base_url)
+
+                    stream = self.token_callback is not None
+                    payload = {
+                        "model": self.model,
+                        "messages": messages,
+                        "temperature": temperature,
+                        "max_tokens": max_tokens,
+                        "stream": stream,
+                        "stop": ["<|im_end|>", "<|endoftext|>"],
+                    }
+                    if stream:
+                        payload["stream_options"] = {"include_usage": True}
+                    headers = {"Content-Type": "application/json"}
+                    if self.api_key:
+                        headers["Authorization"] = f"Bearer {self.api_key}"
+
+                    if not stream:
+                        response = await client.post(url, json=payload, headers=headers)
+                        response.raise_for_status()
+                        data = response.json()
+                        usage = data.get("usage") or {}
+                        prompt_tokens = usage.get("prompt_tokens")
+                        completion_tokens = usage.get("completion_tokens")
+                        total_tokens = usage.get("total_tokens")
+                        output_text = data["choices"][0]["message"]["content"]
+                    else:
+                        accumulated = []
+                        async with client.stream("POST", url, json=payload, headers=headers) as response:
+                            response.raise_for_status()
+                            async for line in response.aiter_lines():
+                                line = line.strip()
+                                if not line:
+                                    continue
+                                if line.startswith("data: "):
+                                    data_str = line[6:].strip()
+                                    if data_str == "[DONE]":
+                                        break
+                                    try:
+                                        chunk = json.loads(data_str)
+                                    except json.JSONDecodeError:
+                                        continue
+                                    usage = chunk.get("usage") or {}
+                                    if usage:
+                                        if usage.get("prompt_tokens") is not None:
+                                            prompt_tokens = usage.get("prompt_tokens")
+                                        if usage.get("completion_tokens") is not None:
+                                            completion_tokens = usage.get("completion_tokens")
+                                        if usage.get("total_tokens") is not None:
+                                            total_tokens = usage.get("total_tokens")
+                                    choices = chunk.get("choices", [])
+                                    if choices:
+                                        delta = choices[0].get("delta", {})
+                                        token = delta.get("content", "")
+                                        if token:
+                                            accumulated.append(token)
+                                            if self.token_callback:
+                                                await _invoke_token_callback(self.token_callback, token)
+                        output_text = "".join(accumulated)
+
+            record_llm_result(
+                span,
+                output_text=output_text,
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
+                total_tokens=total_tokens,
+            )
+            return output_text
 
 
 class MockAgentLLM(BaseAgentLLM):

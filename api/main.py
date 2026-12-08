@@ -52,6 +52,13 @@ def _merge_service_status(
     return merged
 
 
+def resolve_cors_origins() -> list[str]:
+    """Parse comma-separated CORS_ORIGINS environment override, defaulting to ['*']."""
+    raw = os.getenv("CORS_ORIGINS", "*").strip()
+    origins = [origin.strip() for origin in raw.split(",") if origin.strip()]
+    return origins or ["*"]
+
+
 def create_app() -> FastAPI:
     """Create and configure the FastAPI application instance."""
 
@@ -73,7 +80,7 @@ def create_app() -> FastAPI:
 
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=resolve_cors_origins(),
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],

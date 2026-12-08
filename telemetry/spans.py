@@ -206,3 +206,101 @@ def record_embedding_batch(
             f"embedding.embeddings.{idx}.embedding.vector",
             [float(x) for x in vector],
         )
+
+
+@contextlib.contextmanager
+def langgraph_node_context(config: Any = None) -> Iterator[None]:
+    """Attach the active LangGraph node's OpenInference span to OTel contextvars."""
+    if not HAS_OTEL or not isinstance(config, dict):
+        yield
+        return
+
+    cb_manager = config.get("callbacks")
+    parent_run_id = getattr(cb_manager, "parent_run_id", None)
+    if cb_manager is None or parent_run_id is None:
+        yield
+        return
+
+    handlers = list(getattr(cb_manager, "handlers", []) or []) + list(
+        getattr(cb_manager, "inheritable_handlers", []) or []
+    )
+    node_span = None
+    for handler in handlers:
+        get_span = getattr(handler, "get_span", None)
+        if callable(get_span):
+            candidate = get_span(parent_run_id)
+            if candidate is not None:
+                node_span = candidate
+                break
+
+    if node_span is None:
+        yield
+        return
+
+    with trace.use_span(node_span, end_on_exit=False):
+        yield
+
+
+@contextlib.contextmanager
+def llm_span(
+    model_name: str,
+    provider: str,
+    messages: list[dict[str, str]],
+    invocation_params: dict[str, Any] | None = None,
+) -> Iterator[Any]:
+    """Record an OpenInference LLM span for direct chat completion calls."""
+    if not HAS_OTEL:
+        yield None
+        return
+
+    import json
+
+    tracer = _get_tracer("deepsearch-local.llm")
+    span_attributes: dict[str, Any] = {
+        "openinference.span.kind": "LLM",
+        "llm.model_name": model_name,
+        "llm.provider": provider,
+    }
+    if invocation_params:
+        span_attributes["llm.invocation_parameters"] = json.dumps(invocation_params)
+
+    for idx, msg in enumerate(messages):
+        span_attributes[f"llm.input_messages.{idx}.message.role"] = str(msg.get("role", "user"))
+        span_attributes[f"llm.input_messages.{idx}.message.content"] = str(msg.get("content", ""))
+
+    start_time = time.perf_counter()
+    with tracer.start_as_current_span(name=f"llm:{provider}/{model_name}", attributes=span_attributes) as span:
+        try:
+            yield span
+            span.set_status(Status(StatusCode.OK))
+        except Exception as exc:
+            span.set_status(Status(StatusCode.ERROR, description=str(exc)))
+            span.record_exception(exc)
+            raise
+        finally:
+            elapsed = time.perf_counter() - start_time
+            span.set_attribute("llm.duration_sec", elapsed)
+
+
+def record_llm_result(
+    span: Any,
+    output_text: str,
+    prompt_tokens: int | None = None,
+    completion_tokens: int | None = None,
+    total_tokens: int | None = None,
+) -> None:
+    """Attach output message and OpenInference token counts onto an LLM span."""
+    if span is None:
+        return
+
+    span.set_attribute("llm.output_messages.0.message.role", "assistant")
+    span.set_attribute("llm.output_messages.0.message.content", output_text)
+
+    if prompt_tokens is not None:
+        span.set_attribute("llm.token_count.prompt", int(prompt_tokens))
+    if completion_tokens is not None:
+        span.set_attribute("llm.token_count.completion", int(completion_tokens))
+    if total_tokens is None and (prompt_tokens is not None or completion_tokens is not None):
+        total_tokens = (prompt_tokens or 0) + (completion_tokens or 0)
+    if total_tokens is not None:
+        span.set_attribute("llm.token_count.total", int(total_tokens))

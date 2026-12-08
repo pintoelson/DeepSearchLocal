@@ -48,6 +48,7 @@ training:
   gradient_accumulation_steps: 4   # Effective batch size = 1 * 4 = 4
   learning_rate: 2.0e-4
   lr_scheduler_type: "cosine"
+  # Mapped by train_qlora.py to warmup_ratio (Transformers 4.x) or float warmup_steps (Transformers 5.x)
   warmup_ratio: 0.03
   # Sequence Length Budgeting:
   # - 1024: Safe default for RTX 3050 (6GB VRAM) ensuring max logits buffer < 620 MB

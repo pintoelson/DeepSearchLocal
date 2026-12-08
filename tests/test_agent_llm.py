@@ -1,8 +1,10 @@
 """Unit tests for agent LLM client and structured output parser."""
 
+from unittest.mock import AsyncMock, MagicMock, patch
+
 import pytest
 
-from agent.llm import MockAgentLLM, StructuredOutputParser
+from agent.llm import AgentLLM, MockAgentLLM, StructuredOutputParser
 
 
 def test_structured_output_parser_direct_json():
@@ -48,3 +50,169 @@ async def test_mock_agent_llm():
     assert res == '{"status": "ok"}'
     assert len(mock_llm.call_history) == 1
     assert mock_llm.call_history[0] == messages
+
+
+@pytest.mark.asyncio
+async def test_agent_llm_get_context_length_prefers_modelfile_num_ctx_and_caches():
+    AgentLLM._context_length_cache.clear()
+    llm = AgentLLM(model="custom-8b:latest", provider="ollama", base_url="http://localhost:11434")
+
+    mock_response = MagicMock()
+    mock_response.raise_for_status = MagicMock()
+    mock_response.json.return_value = {
+        "parameters": "temperature 0.2\nnum_ctx 8192\n",
+        "model_info": {"llama.context_length": 131072},
+    }
+
+    mock_client = AsyncMock()
+    mock_client.post.return_value = mock_response
+    mock_client.__aenter__.return_value = mock_client
+    mock_client.__aexit__.return_value = False
+
+    with patch("agent.llm.httpx.AsyncClient", return_value=mock_client):
+        ctx_first = await llm.get_context_length()
+        ctx_second = await llm.get_context_length()
+
+    assert ctx_first == 8192
+    assert ctx_second == 8192
+    assert mock_client.post.call_count == 1
+    AgentLLM._context_length_cache.clear()
+
+
+@pytest.mark.asyncio
+async def test_agent_llm_get_context_length_falls_back_to_model_info_and_sets_num_ctx():
+    AgentLLM._context_length_cache.clear()
+    llm = AgentLLM(model="qwen2.5:14b", provider="ollama", base_url="http://localhost:11434")
+
+    show_response = MagicMock()
+    show_response.raise_for_status = MagicMock()
+    show_response.json.return_value = {
+        "parameters": "temperature 0.2\n",
+        "model_info": {"qwen2.context_length": 32768},
+    }
+    chat_response = MagicMock()
+    chat_response.raise_for_status = MagicMock()
+    chat_response.json.return_value = {"message": {"content": "ok"}}
+
+    mock_client = AsyncMock()
+    mock_client.post.side_effect = [show_response, chat_response]
+    mock_client.__aenter__.return_value = mock_client
+    mock_client.__aexit__.return_value = False
+
+    with patch("agent.llm.httpx.AsyncClient", return_value=mock_client):
+        ctx_len = await llm.get_context_length()
+        await llm.agenerate([{"role": "user", "content": "hi"}])
+
+    assert ctx_len == 32768
+    chat_call_payload = mock_client.post.call_args_list[1].kwargs["json"]
+    assert chat_call_payload["options"]["num_ctx"] == 32768
+    AgentLLM._context_length_cache.clear()
+
+
+@pytest.mark.asyncio
+async def test_agent_llm_get_context_length_handles_errors_and_non_ollama():
+    AgentLLM._context_length_cache.clear()
+    cloud_llm = AgentLLM(model="gpt-4o", provider="openai")
+    assert await cloud_llm.get_context_length() is None
+
+    ollama_llm = AgentLLM(model="offline:latest", provider="ollama")
+    mock_client = AsyncMock()
+    mock_client.post.side_effect = RuntimeError("connection refused")
+    mock_client.__aenter__.return_value = mock_client
+    mock_client.__aexit__.return_value = False
+
+    with patch("agent.llm.httpx.AsyncClient", return_value=mock_client):
+        assert await ollama_llm.get_context_length() is None
+
+
+@pytest.mark.asyncio
+async def test_agent_llm_emits_llm_span_with_token_counts_for_providers():
+    import json
+
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+    from telemetry.manager import TelemetryManager
+
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    mgr = TelemetryManager()
+    mgr._tracer_provider = provider
+
+    # 1. Ollama non-streaming
+    ollama_resp = MagicMock()
+    ollama_resp.raise_for_status = MagicMock()
+    ollama_resp.json.return_value = {
+        "message": {"content": "ollama reply"},
+        "prompt_eval_count": 40,
+        "eval_count": 15,
+    }
+    mock_client = AsyncMock()
+    mock_client.post.return_value = ollama_resp
+    mock_client.__aenter__.return_value = mock_client
+    mock_client.__aexit__.return_value = False
+
+    with patch("telemetry.spans.get_telemetry_manager", return_value=mgr), \
+         patch("agent.llm.httpx.AsyncClient", return_value=mock_client):
+        out = await AgentLLM(model="qwen2.5:3b", provider="ollama").agenerate([{"role": "user", "content": "hi"}])
+    assert out == "ollama reply"
+
+    # 2. OpenAI streaming with stream_options usage chunk
+    async def _aiter_openai_lines():
+        yield 'data: {"choices": [{"delta": {"content": "hello "}}]}'
+        yield 'data: {"choices": [{"delta": {"content": "world"}}]}'
+        yield 'data: {"choices": [], "usage": {"prompt_tokens": 25, "completion_tokens": 10, "total_tokens": 35}}'
+        yield "data: [DONE]"
+
+    stream_resp = MagicMock()
+    stream_resp.raise_for_status = MagicMock()
+    stream_resp.aiter_lines = _aiter_openai_lines
+    stream_cm = AsyncMock()
+    stream_cm.__aenter__.return_value = stream_resp
+    stream_cm.__aexit__.return_value = False
+
+    stream_client = AsyncMock()
+    stream_client.stream = MagicMock(return_value=stream_cm)
+    stream_client.__aenter__.return_value = stream_client
+    stream_client.__aexit__.return_value = False
+
+    with patch("telemetry.spans.get_telemetry_manager", return_value=mgr), \
+         patch("agent.llm.httpx.AsyncClient", return_value=stream_client):
+        out2 = await AgentLLM(model="gpt-4o-mini", provider="openai", token_callback=lambda _: None).agenerate(
+            [{"role": "user", "content": "hi"}]
+        )
+    assert out2 == "hello world"
+    assert stream_client.stream.call_args.kwargs["json"]["stream_options"] == {"include_usage": True}
+
+    # 3. Anthropic streaming
+    async def _aiter_anthropic_lines():
+        yield 'data: ' + json.dumps({"type": "message_start", "message": {"usage": {"input_tokens": 30}}})
+        yield 'data: ' + json.dumps({"type": "content_block_delta", "delta": {"type": "text_delta", "text": "claude"}})
+        yield 'data: ' + json.dumps({"type": "message_delta", "usage": {"output_tokens": 12}})
+
+    anth_resp = MagicMock()
+    anth_resp.raise_for_status = MagicMock()
+    anth_resp.aiter_lines = _aiter_anthropic_lines
+    anth_cm = AsyncMock()
+    anth_cm.__aenter__.return_value = anth_resp
+    anth_cm.__aexit__.return_value = False
+    anth_client = AsyncMock()
+    anth_client.stream = MagicMock(return_value=anth_cm)
+    anth_client.__aenter__.return_value = anth_client
+    anth_client.__aexit__.return_value = False
+
+    with patch("telemetry.spans.get_telemetry_manager", return_value=mgr), \
+         patch("agent.llm.httpx.AsyncClient", return_value=anth_client):
+        out3 = await AgentLLM(model="claude-3-5-sonnet", provider="anthropic", token_callback=lambda _: None).agenerate(
+            [{"role": "user", "content": "hi"}]
+        )
+    assert out3 == "claude"
+
+    spans = exporter.get_finished_spans()
+    assert len(spans) == 3
+    a0, a1, a2 = [dict(s.attributes or {}) for s in spans]
+    assert (a0["llm.token_count.prompt"], a0["llm.token_count.completion"], a0["llm.token_count.total"]) == (40, 15, 55)
+    assert (a1["llm.token_count.prompt"], a1["llm.token_count.completion"], a1["llm.token_count.total"]) == (25, 10, 35)
+    assert (a2["llm.token_count.prompt"], a2["llm.token_count.completion"], a2["llm.token_count.total"]) == (30, 12, 42)
