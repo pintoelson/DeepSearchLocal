@@ -299,3 +299,29 @@ class TestBenchmarkRunner:
         assert by_iter["3"]["carried_forward_count"] == 1
         md = generate_agent_markdown_report(summary, [run_data])
         assert "Δ (0→5)" in md
+
+    def test_checkpoint_iters_1_3_carries_forward_pass_1_convergence(self, tmp_path):
+        from eval.run_benchmark import _parse_checkpoint_iters, run_agent_benchmarks
+
+        iters = _parse_checkpoint_iters("1,3")
+        assert iters == (1, 3)
+
+        res = run_agent_benchmarks(
+            targets=["mock"],
+            dataset_path="./eval/test_dataset.json",
+            limit=1,
+            max_iterations=3,
+            use_ragas=False,
+            output_dir=str(tmp_path),
+            checkpoint_iterations=iters,
+        )
+        summary = res["summary"]
+        assert summary["checkpoint_iterations"] == [1, 3]
+        iter_evals = res["runs"][0]["iteration_evaluations"]
+        assert list(iter_evals.keys()) == ["1", "3"]
+        assert iter_evals["1"]["carried_forward"] is True
+        assert iter_evals["1"]["source_iteration"] == 0
+        assert iter_evals["3"]["carried_forward"] is True
+        target_by_iter = summary["targets"]["mock (mock:mock-deepsearch-3b)"]["by_iteration"]
+        assert target_by_iter["1"]["topics_evaluated"] == 1
+        assert target_by_iter["3"]["topics_evaluated"] == 1

@@ -525,6 +525,73 @@ def _has_reference_metrics(summary: dict[str, Any]) -> bool:
     return False
 
 
+_SCORECARD_METRICS: tuple[tuple[str, str, int], ...] = (
+    ("section_faithfulness", "max", 3),
+    ("section_answer_relevancy", "max", 3),
+    ("section_context_precision", "max", 3),
+    ("citation_precision", "max", 3),
+    ("unmatched_citations", "min", 3),
+    ("avg_unique_citations", "max", 1),
+    ("composite_score", "max", 3),
+    ("avg_wall_clock_seconds", "min", 1),
+)
+
+
+def _extract_target_scorecard_values(
+    data: dict[str, Any],
+    iter_key: str | None = None,
+) -> dict[str, Any] | None:
+    """Extract normalized metric values for one target row (final or specific iteration)."""
+    row_data = (data.get("by_iteration") or {}).get(iter_key) if iter_key is not None else data
+    if not row_data:
+        return None
+    m = row_data.get("metrics") or {}
+    sm = row_data.get("section_metrics") or {}
+    return {
+        "topics_evaluated": row_data["topics_evaluated"],
+        "section_faithfulness": sm.get("section_faithfulness"),
+        "section_answer_relevancy": sm.get("section_answer_relevancy"),
+        "section_context_precision": sm.get("section_context_precision"),
+        "citation_precision": m.get("citation_precision"),
+        "unmatched_citations": m.get("unmatched_citations"),
+        "avg_unique_citations": row_data.get("avg_unique_citations"),
+        "composite_score": m.get("composite_score"),
+        "avg_wall_clock_seconds": row_data.get("avg_wall_clock_seconds"),
+        "carried_forward_count": row_data.get("carried_forward_count", 0) if iter_key is not None else 0,
+    }
+
+
+def _compute_column_best_values(
+    summary_targets: dict[str, Any],
+    iter_key: str | None = None,
+) -> dict[str, float]:
+    """Compute winning rounded value per scorecard metric when >=2 targets have values."""
+    rows = [
+        vals
+        for data in summary_targets.values()
+        if (vals := _extract_target_scorecard_values(data, iter_key=iter_key)) is not None
+    ]
+    best_by_col: dict[str, float] = {}
+    for key, direction, decimals in _SCORECARD_METRICS:
+        candidates = [
+            round(float(r[key]), decimals)
+            for r in rows
+            if isinstance(r.get(key), (int, float))
+        ]
+        if len(candidates) >= 2:
+            best_by_col[key] = min(candidates) if direction == "min" else max(candidates)
+    return best_by_col
+
+
+def _is_best_metric(
+    val: float | int | None,
+    key: str,
+    best_by_col: dict[str, float],
+    decimals: int,
+) -> bool:
+    return isinstance(val, (int, float)) and key in best_by_col and round(float(val), decimals) == best_by_col[key]
+
+
 def print_agent_summary(summary: dict[str, Any]) -> None:
     """Print comparative section-level Ragas + deterministic Agent scorecard table to terminal."""
     table = Table(title="DeepSearch-Local Section-Level Ragas Agent Benchmark", header_style="bold cyan")
@@ -539,20 +606,30 @@ def print_agent_summary(summary: dict[str, Any]) -> None:
     table.add_column("Composite", justify="right")
     table.add_column("Avg Time (s)", justify="right")
 
-    for target_label, data in summary.get("targets", {}).items():
-        m = data["metrics"]
-        sm = data.get("section_metrics", {})
+    targets_map = summary.get("targets", {})
+    best_by_col = _compute_column_best_values(targets_map)
+
+    def _rich_cell(val: float | None, key: str, decimals: int = 3) -> str:
+        txt = f"{val:.1f}" if (decimals == 1 and isinstance(val, (int, float))) else _fmt(val)
+        if _is_best_metric(val, key, best_by_col, decimals):
+            return f"[bold green]{txt}[/bold green]"
+        return txt
+
+    for target_label, data in targets_map.items():
+        vals = _extract_target_scorecard_values(data)
+        if not vals:
+            continue
         table.add_row(
             target_label,
-            str(data["topics_evaluated"]),
-            _fmt(sm.get("section_faithfulness")),
-            _fmt(sm.get("section_answer_relevancy")),
-            _fmt(sm.get("section_context_precision")),
-            _fmt(m.get("citation_precision")),
-            _fmt(m.get("unmatched_citations")),
-            f"{data['avg_unique_citations']:.1f}",
-            _fmt(m.get("composite_score")),
-            f"{data['avg_wall_clock_seconds']:.1f}",
+            str(vals["topics_evaluated"]),
+            _rich_cell(vals["section_faithfulness"], "section_faithfulness"),
+            _rich_cell(vals["section_answer_relevancy"], "section_answer_relevancy"),
+            _rich_cell(vals["section_context_precision"], "section_context_precision"),
+            _rich_cell(vals["citation_precision"], "citation_precision"),
+            _rich_cell(vals["unmatched_citations"], "unmatched_citations"),
+            _rich_cell(vals["avg_unique_citations"], "avg_unique_citations", decimals=1),
+            _rich_cell(vals["composite_score"], "composite_score"),
+            _rich_cell(vals["avg_wall_clock_seconds"], "avg_wall_clock_seconds", decimals=1),
         )
     console.print(table)
 
@@ -562,46 +639,32 @@ def _render_scorecard_table_rows(
     iter_key: str | None = None,
 ) -> list[str]:
     """Render Markdown table rows for either final summary or a specific iteration checkpoint."""
+    best_by_col = _compute_column_best_values(summary_targets, iter_key=iter_key)
     rows: list[str] = []
     for target_label, data in summary_targets.items():
-        if iter_key is not None:
-            iter_data = (data.get("by_iteration") or {}).get(iter_key)
-            if not iter_data:
-                continue
-            m = iter_data["metrics"]
-            sm = iter_data.get("section_metrics", {})
-            topics = iter_data["topics_evaluated"]
-            avg_cit = iter_data["avg_unique_citations"]
-            avg_time = iter_data["avg_wall_clock_seconds"]
-            carried = iter_data.get("carried_forward_count", 0)
-            suffix = "*" if carried else ""
-        else:
-            m = data["metrics"]
-            sm = data.get("section_metrics", {})
-            topics = data["topics_evaluated"]
-            avg_cit = data["avg_unique_citations"]
-            avg_time = data["avg_wall_clock_seconds"]
-            suffix = ""
+        vals = _extract_target_scorecard_values(data, iter_key=iter_key)
+        if not vals:
+            continue
+        suffix = "*" if vals["carried_forward_count"] else ""
 
-        def _cell(val: float | None, bold: bool = False) -> str:
-            txt = _fmt(val)
-            if bold:
-                txt = f"**{txt}**"
+        def _cell(val: float | None, key: str, decimals: int = 3) -> str:
+            txt = f"{val:.1f}" if (decimals == 1 and isinstance(val, (int, float))) else _fmt(val)
+            is_best = _is_best_metric(val, key, best_by_col, decimals)
             if suffix and val is not None:
-                return f"{txt}\\{suffix}"
-            return txt
+                txt = f"{txt}\\{suffix}"
+            return f"**{txt}** ★" if is_best else txt
 
         cells = [
             f"**{target_label}**",
-            str(topics),
-            _cell(sm.get("section_faithfulness")),
-            _cell(sm.get("section_answer_relevancy")),
-            _cell(sm.get("section_context_precision")),
-            _cell(m.get("citation_precision")),
-            _cell(m.get("unmatched_citations")),
-            f"{avg_cit:.1f}",
-            _cell(m.get("composite_score"), bold=True),
-            f"{avg_time:.1f}",
+            str(vals["topics_evaluated"]),
+            _cell(vals["section_faithfulness"], "section_faithfulness"),
+            _cell(vals["section_answer_relevancy"], "section_answer_relevancy"),
+            _cell(vals["section_context_precision"], "section_context_precision"),
+            _cell(vals["citation_precision"], "citation_precision"),
+            _cell(vals["unmatched_citations"], "unmatched_citations"),
+            _cell(vals["avg_unique_citations"], "avg_unique_citations", decimals=1),
+            _cell(vals["composite_score"], "composite_score"),
+            _cell(vals["avg_wall_clock_seconds"], "avg_wall_clock_seconds", decimals=1),
         ]
         rows.append("| " + " | ".join(cells) + " |")
     return rows
@@ -749,12 +812,23 @@ async def _evaluate_iteration_checkpoints(
     snap_by_iter = {
         int(s["iteration"]): s for s in (run_data.get("iteration_snapshots") or [])
     }
+    sorted_snaps = sorted(snap_by_iter.items())
     iter_evals: dict[str, dict[str, Any]] = {}
-    last_record: dict[str, Any] | None = None
+    evaluated_cache: dict[int, dict[str, Any]] = {}
 
     for iter_k in sorted(checkpoint_iterations):
-        snap = snap_by_iter.get(iter_k)
-        if snap is not None:
+        if iter_k in snap_by_iter:
+            source_iter = iter_k
+            snap = snap_by_iter[iter_k]
+            carried = False
+        else:
+            prior = [(it, s) for it, s in sorted_snaps if it < iter_k]
+            if not prior:
+                continue
+            source_iter, snap = prior[-1]
+            carried = True
+
+        if source_iter not in evaluated_cache:
             snap_eval = await evaluator.aevaluate_report(
                 topic=run_data["topic"],
                 report=snap["draft_report"],
@@ -765,24 +839,19 @@ async def _evaluate_iteration_checkpoints(
                 section_records=None if skip_section_ragas else snap["section_records"],
                 run_ragas=use_ragas and target.provider != "mock",
             )
-            record = {
-                "iteration": iter_k,
-                "source_iteration": iter_k,
-                "carried_forward": False,
+            evaluated_cache[source_iter] = {
+                "source_iteration": source_iter,
                 "wall_clock_seconds": snap["wall_clock_seconds"],
                 "unique_citations": snap["unique_citations"],
                 "evaluation": snap_eval,
             }
-            last_record = record
-        elif last_record is not None:
-            record = {
-                **last_record,
-                "iteration": iter_k,
-                "carried_forward": True,
-            }
-        else:
-            continue
-        iter_evals[str(iter_k)] = record
+
+        base_record = evaluated_cache[source_iter]
+        iter_evals[str(iter_k)] = {
+            **base_record,
+            "iteration": iter_k,
+            "carried_forward": carried,
+        }
 
     return iter_evals
 

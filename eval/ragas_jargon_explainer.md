@@ -106,7 +106,7 @@ Measures whether useful, relevant chunks in `retrieved_contexts` appear **near t
 
 ### 4. Whole-Report Coverage & Citation Checks (Replacing Live Report-Level Recall)
 Passing an entire 2,000-word multi-section report alongside only 6 truncated whole-report chunks (`_truncate_contexts(..., max_chunks=6)`) would falsely flag later sections as unfaithful hallucinations. To avoid that confounding distortion:
-- Live `--ragas` evaluation scores every section individually via `aevaluate_section_samples` and combines `section_faithfulness`, `section_answer_relevancy`, and `section_context_precision` with deterministic whole-report citation auditing (`citation_precision`, `unique_citations`, `citation_diversity`, `unmatched_citations`, `chunk_coverage`).
+- Live `--ragas` evaluation scores every section individually via `aevaluate_section_samples` and combines `section_faithfulness`, `section_answer_relevancy`, and `section_context_precision` with deterministic whole-report citation auditing (`citation_precision`, `unique_citations`, `citation_diversity`, `unmatched_citations`, `chunk_coverage`), weighted into `composite_score` (`0.30` faithfulness + `0.25` relevancy + `0.15` context precision + `0.10` citation precision + `0.10` citation diversity + `0.10` `1 / (1 + unmatched_citations)`).
 - The schema retains optional `context_recall` and `context_entity_recall` keys (set to `None` in live `--ragas` mode; populated deterministically only in `--no-ragas` mock mode when a `reference` string is supplied).
 
 ---

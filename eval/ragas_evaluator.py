@@ -25,8 +25,9 @@ from eval.ragas_adapters import (
 
 logger = logging.getLogger(__name__)
 
-# Matches compiled numerical markers like [1], [2] as well as draft tags [^chunk_id]
-COMPILED_CITATION_REGEX = re.compile(r"\[(\d+)\]")
+# Matches compiled numerical markers like [1], [2] (excluding markdown links like [1](url))
+COMPILED_CITATION_REGEX = re.compile(r"(?<!\[)\[(\d+)\](?!\()")
+_CODE_SPAN_RE = re.compile(r"```[\s\S]*?```|`[^`\n]+`")
 
 RESEARCH_RIGOR_RUBRICS = {
     "score1_description": "Off-topic, heavily hallucinated, incoherent, or lacks factual support.",
@@ -63,20 +64,34 @@ def _compute_composite_score(
     ctx_prec: float | None,
     citation_precision: float | None,
     citation_diversity: float | None = None,
+    unmatched_citations: int | None = None,
 ) -> float:
     """Compute weighted reference-free composite score, renormalizing over available metrics."""
+    unmatched_score = (
+        round(1.0 / (1.0 + max(int(unmatched_citations), 0)), 4)
+        if unmatched_citations is not None
+        else None
+    )
     weighted_terms = [
-        (faith, 0.35),
+        (faith, 0.30),
         (relevancy, 0.25),
         (ctx_prec, 0.15),
         (citation_precision, 0.10),
-        (citation_diversity, 0.15),
+        (citation_diversity, 0.10),
+        (unmatched_score, 0.10),
     ]
     available = [(val, weight) for val, weight in weighted_terms if val is not None]
     if not available:
         return 0.0
     total_weight = sum(weight for _, weight in available)
-    return round(sum(val * weight for val, weight in available) / total_weight, 4)
+    raw_score = round(sum(val * weight for val, weight in available) / total_weight, 4)
+    has_zero_valid_citations = (
+        citation_precision == 0.0
+        and (citation_diversity is None or citation_diversity == 0.0)
+    )
+    if has_zero_valid_citations:
+        return round(min(raw_score, 0.35), 4)
+    return raw_score
 
 
 def _compute_deterministic_metrics(
@@ -102,7 +117,13 @@ def _compute_deterministic_metrics(
     # If the report is already compiled with [1], [2] markers and citation_map is provided,
     # score compiled [N] markers alongside any untouched [^tag] markers left by the compiler.
     if citation_map:
-        compiled_nums = COMPILED_CITATION_REGEX.findall(report)
+        prose_only = _CODE_SPAN_RE.sub("", report)
+        max_plausible_ref = max(len(citation_map) * 2, 20)
+        compiled_nums = [
+            n
+            for n in COMPILED_CITATION_REGEX.findall(prose_only)
+            if n in citation_map or (1 <= int(n) <= max_plausible_ref and len(n) <= 2)
+        ]
         remaining_draft_tags = synth_metrics["citation_count"]
         total_refs = len(compiled_nums) + remaining_draft_tags
         if total_refs > 0:
@@ -487,6 +508,7 @@ class RagasEvaluator:
             ctx_prec=ctx_prec,
             citation_precision=det["citation_precision"],
             citation_diversity=det["citation_diversity"],
+            unmatched_citations=det["unmatched_citations"],
         )
 
         return {

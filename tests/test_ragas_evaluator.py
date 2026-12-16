@@ -91,8 +91,8 @@ def test_ragas_evaluator_mock_mode_deterministic_and_compiled_citations():
     assert res["unique_citations"] == 0
     assert res["citation_diversity"] == 0.0
     # Without citation_map, [1] citations are unverified (citation_precision=0.0):
-    # only context_precision=1.0 scores -> 0.15 / 0.75 = 0.2
-    assert res["composite_score"] == round(0.15 / 0.75, 4)
+    # context_precision=1.0 (0.15) + unmatched_score=1.0 (0.10) over 0.75 available weight
+    assert res["composite_score"] == round((0.15 + 0.10) / 0.75, 4)
 
     # Also verify compiled [1] citation_map path directly
     compiled_res = evaluator.evaluate(
@@ -119,7 +119,7 @@ def test_ragas_evaluator_mock_mode_deterministic_and_compiled_citations():
     assert async_res["chunk_coverage"] == 1.0
     assert async_res["unique_citations"] == 1
     assert async_res["citation_diversity"] == 0.2
-    expected_async_comp = round((1.0 * 0.35 + 1.0 * 0.15 + 1.0 * 0.10 + 0.2 * 0.15) / 0.75, 4)
+    expected_async_comp = round((1.0 * 0.30 + 1.0 * 0.15 + 1.0 * 0.10 + 0.2 * 0.10 + 1.0 * 0.10) / 0.75, 4)
     assert async_res["composite_score"] == expected_async_comp
 
 
@@ -168,7 +168,7 @@ async def test_ragas_evaluator_native_metrics_with_mocked_metric_classes():
     assert result["section_averages"]["section_answer_relevancy"] == 0.88
     assert result["section_averages"]["section_context_precision"] == 0.85
     assert result["citation_diversity"] == 0.2
-    assert result["composite_score"] == 0.7995
+    assert result["composite_score"] == 0.8435
 
 
 def test_25_topic_dataset_schema_reference_free():
@@ -310,12 +310,17 @@ def test_session_record_backwards_compatibility_and_section_contexts(tmp_path: P
 
 
 def test_compute_composite_score_weights_and_renormalization():
-    # Full 5 reference-free components: 0.35*0.9 + 0.25*0.8 + 0.15*0.7 + 0.10*1.0 + 0.15*0.6 = 0.81
-    assert _compute_composite_score(0.9, 0.8, 0.7, 1.0, 0.6) == 0.81
-    # Missing answer_relevancy (e.g., --no-ragas / mock mode): renormalizes over 0.35 + 0.15 + 0.10 + 0.15 = 0.75
-    expected_no_rel = round((0.9 * 0.35 + 0.7 * 0.15 + 1.0 * 0.10 + 0.6 * 0.15) / 0.75, 4)
-    assert _compute_composite_score(0.9, None, 0.7, 1.0, 0.6) == expected_no_rel
-    assert _compute_composite_score(None, None, None, None, None) == 0.0
+    # Full 6 reference-free components (unmatched=0 -> 1.0):
+    # 0.30*0.9 + 0.25*0.8 + 0.15*0.7 + 0.10*1.0 + 0.10*0.6 + 0.10*1.0 = 0.835
+    assert _compute_composite_score(0.9, 0.8, 0.7, 1.0, 0.6, 0) == 0.835
+    # Missing answer_relevancy with 1 unmatched citation (unmatched_score = 0.5):
+    expected_no_rel = round((0.9 * 0.30 + 0.7 * 0.15 + 1.0 * 0.10 + 0.6 * 0.10 + 0.5 * 0.10) / 0.75, 4)
+    assert _compute_composite_score(0.9, None, 0.7, 1.0, 0.6, 1) == expected_no_rel
+    # Higher unmatched_citations strictly lowers composite_score even with identical other inputs
+    assert _compute_composite_score(0.9, 0.8, 0.7, 0.9, 0.6, 17) < _compute_composite_score(
+        0.9, 0.8, 0.7, 0.9, 0.6, 0
+    )
+    assert _compute_composite_score(None, None, None, None, None, None) == 0.0
 
 
 @pytest.mark.asyncio
@@ -571,3 +576,99 @@ def test_compiled_report_with_untouched_orphan_tags_penalizes_citation_precision
     assert "| Unmatched Citations |" in md_text
     assert "| Unique Citations |" in md_text
     assert "UnmatchedCitations=1" in md_text
+    # Single-target tables should not highlight column winners
+    assert "★" not in md_text
+
+
+def test_scorecard_highlights_best_metrics_and_ties_in_markdown_and_terminal(capsys):
+    from eval.run_benchmark import print_agent_summary
+
+    summary = {
+        "total_runs": 2,
+        "targets": {
+            "model-a": {
+                "topics_evaluated": 3,
+                "avg_wall_clock_seconds": 120.0,
+                "avg_unique_citations": 5.0,
+                "avg_iterations": 2.0,
+                "metrics": {
+                    "citation_precision": 0.950,
+                    "unmatched_citations": 0.0,
+                    "composite_score": 0.910,
+                },
+                "section_metrics": {
+                    "section_faithfulness": 0.920,
+                    "section_answer_relevancy": 0.850,
+                    "section_context_precision": 0.980,
+                },
+            },
+            "model-b": {
+                "topics_evaluated": 3,
+                "avg_wall_clock_seconds": 90.0,
+                "avg_unique_citations": 5.0,
+                "avg_iterations": 2.0,
+                "metrics": {
+                    "citation_precision": 0.990,
+                    "unmatched_citations": 3.0,
+                    "composite_score": 0.880,
+                },
+                "section_metrics": {
+                    "section_faithfulness": 0.880,
+                    "section_answer_relevancy": 0.870,
+                    "section_context_precision": 0.950,
+                },
+            },
+        },
+    }
+    md_text = generate_agent_markdown_report(summary, [])
+    # Higher-is-better winners
+    assert "**0.920** ★" in md_text
+    assert "**0.870** ★" in md_text
+    assert "**0.980** ★" in md_text
+    assert "**0.990** ★" in md_text
+    assert "**0.910** ★" in md_text
+    # Tied Unique Citations (5.0) highlights both rows
+    assert md_text.count("**5.0** ★") == 2
+    # Lower-is-better winners (0.000 unmatched and 90.0s time)
+    assert "**0.000** ★" in md_text
+    assert "**90.0** ★" in md_text
+    assert "**120.0** ★" not in md_text
+
+    # Terminal Rich table renders without error
+    print_agent_summary(summary)
+    captured = capsys.readouterr()
+    assert "0.920" in captured.out
+    assert "90.0" in captured.out
+
+
+def test_compiled_report_ignores_prose_years_and_caps_zero_citation_composite():
+    import asyncio
+
+    evaluator = RagasEvaluator(force_mock=True)
+    citation_map = {
+        "1": {
+            "number": "1",
+            "title": "Battery Study",
+            "url": "https://example.org/battery",
+            "chunk_id": "c_bat_1",
+            "snippet": "Pilot lines",
+        }
+    }
+    sources = [{"chunk_id": "c_bat_1", "raw_content": "Pilot lines target 2028."}]
+
+    # [2035] and code `[0]` must not be counted as unmatched citations
+    res_cited = asyncio.run(
+        evaluator.aevaluate_report(
+            topic="Solid-state batteries",
+            report="# Batteries\n\nCommercialization by [2035] with `arr[0]` and source [1].\n",
+            retrieved_contexts=["Pilot lines target 2028."],
+            citation_map=citation_map,
+            ground_truth_sources=sources,
+            run_ragas=False,
+        )
+    )
+    assert res_cited["unmatched_citations"] == 0
+    assert res_cited["citation_precision"] == 1.0
+
+    # Zero-citation report must be capped <= 0.35 even when faithfulness is high
+    assert _compute_composite_score(0.9, 0.8, 0.9, 0.0, 0.0, 0) <= 0.35

@@ -167,7 +167,7 @@ flowchart TD
    $$\text{Faithfulness} = \frac{|\text{Verifiable Claims in Section Draft}|}{|\text{Total Claims in Section Draft}|}$$
    Evaluated at **section granularity** (against each section's retrieved chunks in `section_contexts`, avoiding unfair whole-report 6-chunk truncation); under offline `--no-ragas` / mock runs, deterministic citation/chunk-coverage proxies fill fallback fields (`citation_precision`, `chunk_coverage`).
 2. **Citation Precision, Unique Citations & Diversity:**
-   Measures the percentage of sequential citation pills (`[1]`, `[2]`) and `[^chunk_id]` tags that map cleanly to retrieved source chunks—penalizing leftover unmatched `[^tag]` orphans—alongside `unique_citations` and `citation_diversity` (`min(unique / 5.0, 1.0)`).
+   Measures the percentage of sequential citation pills (`[1]`, `[2]`) and `[^chunk_id]` tags that map cleanly to retrieved source chunks—penalizing leftover unmatched `[^tag]` orphans while ignoring code spans, Markdown links, and non-citation prose brackets like `[2035]`—alongside `unique_citations` and `citation_diversity` (`min(unique / 5.0, 1.0)`). Reports with zero valid citations (`citation_precision == 0.0` and `citation_diversity == 0.0`) are capped at `<= 0.35` composite score, and `--checkpoint-iters` always captures Pass-1 (`iteration_count=0`) so early-converging runs carry forward into later checkpoint tables.
 3. **Tool Execution Success Rate & Query Diversity (`--mode tasks`):**
    Percentage of agent tool calls executed with 100% valid JSON syntax on the first pass (`evaluate_tool_calling`) plus word-Jaccard orthogonality across generated queries (`calculate_query_diversity`).
 4. **Inference Latency & Total Compute Cost:**

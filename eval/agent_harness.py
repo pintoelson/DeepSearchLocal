@@ -276,7 +276,7 @@ class DeepSearchAgentHarness:
         if not checkpoint_iterations:
             return await graph.ainvoke(initial_state), []
 
-        target_iters = set(checkpoint_iterations)
+        target_iters = set(checkpoint_iterations) | {0}
         state_mirror: dict[str, Any] = initial_state.model_dump()
         snapshots: list[dict[str, Any]] = []
         captured_iters: set[int] = set()
