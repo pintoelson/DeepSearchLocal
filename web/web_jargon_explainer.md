@@ -40,13 +40,13 @@ flowchart TD
     subgraph Client_Boundary [Client Boundary: 'use client' Workbench]
         Page["app/page.tsx (WorkbenchPage)\nSession, Health Polling, Provider & Stream Coordinator"]
         
-        TopBar["components/workbench/TopBar.tsx\nSidebar Toggles, Theme (Obsidian/Paper), Phoenix Trace Link, Export"]
+        TopBar["components/workbench/TopBar.tsx\nSidebar Toggles, Theme (Obsidian/Paper), Dev Mode Toggle, Export"]
         LeftSidebar["components/workbench/LeftSidebar.tsx\nSaved Sessions History & Outline Navigation"]
         ReportCanvas["components/workbench/ReportCanvas.tsx\nStreamed Markdown + KaTeX + Remark Citations + Raw Toggle"]
-        CitationPopover["components/workbench/CitationPopover.tsx\nClick-to-Open Source Card"]
-        AgentInspector["components/workbench/AgentInspector.tsx\nPipeline Steps, Sources/Chunks & Live Logs Tabs"]
-        ComposerBar["components/workbench/ComposerBar.tsx\nPrompt Input, Max Iterations & Collection Retention"]
-        StatusBar["components/workbench/StatusBar.tsx\nOllama / Qdrant / Phoenix Live Health & Service Start"]
+        CitationPopover["components/workbench/CitationPopover.tsx\nHover-to-Preview & Click-to-Pin Source Card"]
+        AgentInspector["components/workbench/AgentInspector.tsx\nProgress/Pipeline, Sources & Dev-Mode Logs Tabs"]
+        ComposerBar["components/workbench/ComposerBar.tsx\nPrompt Input, Depth Presets & Dev-Mode RAG Toggle"]
+        StatusBar["components/workbench/StatusBar.tsx\nAggregated Engine Health (Customer) or Service Pills (Dev)"]
         ProviderModal["components/workbench/ProviderModal.tsx\nOllama / OpenRouter / OpenAI / Anthropic / Custom Picker"]
     end
     
@@ -113,17 +113,20 @@ flowchart TD
 
 ### `CitationPopover` Interaction (`web/components/workbench/CitationPopover.tsx`)
 - **Dual Lookup:** Resolves compiled markers (`[1]`) from `citationMap` and live streaming markers (`[^c8a1f29b4e10]`) from `chunkPreviewMap` (matching full 12-char IDs or 8-char prefixes).
-- **Click-to-Toggle Popover:** Clicking a citation pill opens the floating evidence card (showing citation number/badge, title, clickable hostname link, and quoted evidence snippet) and notifies `onInspectSource` in `AgentInspector`; clicking outside or pressing `Escape` closes it.
+- **Hover-to-Preview & Click-to-Pin:** Hovering over a citation pill opens the floating evidence card after an 80 ms intent delay (with a 150 ms close grace timeout so the cursor can move into the card to click the source link). Clicking pins the card open, notifies `onInspectSource` in `AgentInspector`, and stays open until clicked outside or dismissed with `Escape`.
+- **Viewport-Aware Placement & `devMode` Gating:** Computes `alignRight` / `openUp` from `getBoundingClientRect()` to avoid edge clipping, and hides internal `chunk_id` metadata unless Developer Mode (`devMode`) is active.
 - **Dual Reading Themes & Raw View:** `ReportCanvas.tsx` supports both **Obsidian** (dark) and **Paper** (light) reading themes as well as a **Rendered / Raw** Markdown view toggle.
 
 ---
 
-## 5. Live Agent Inspector (`AgentInspector.tsx`)
+## 5. Live Agent Inspector & Customer vs. Developer Mode (`AgentInspector.tsx`)
 
-Instead of hiding execution behind a generic spinner, `web/components/workbench/AgentInspector.tsx` exposes three live tabs:
-1. **Pipeline:** Visualizes all 6 LangGraph nodes (`1. Planner`, `2. Search & Scrape`, `3. Dynamic Ingestion`, `4. Synthesis Loop`, `5. Gap & Reflection`, `6. Report Compiler`), active section index, iteration counter, and executed search queries.
-2. **Sources:** Lists scraped URLs and indexed evidence chunks (`chunkPreviewMap` / `citationMap`) so users can cross-reference claims directly.
-3. **Logs:** Streams real-time node JSON/reasoning output (`planner`, `reflection`) buffered via `sse-client.ts`.
+By default (`devMode = false`), the workbench presents a **Customer-Centric UI** (`deepsearch.dev_mode.v1` in `localStorage`, toggled via `TopBar` or `Ctrl/Cmd+Shift+D`):
+- **Customer Mode:** Collapses the right inspector until a run starts or a citation is clicked, displays plain-language **Progress** and **Sources** tabs, uses `Quick`/`Standard`/`Deep` depth presets in `ComposerBar`, and aggregates `Ollama`/`Qdrant` into a single `Ready` / `Local engine offline — Start` status indicator in `StatusBar`.
+- **Developer Mode (`devMode = true`):** Exposes all three tabs in `web/components/workbench/AgentInspector.tsx`:
+  1. **Pipeline:** Visualizes all 6 LangGraph nodes (`1. Planner`, `2. Search & Scrape`, `3. Dynamic Ingestion`, `4. Synthesis Loop`, `5. Gap & Reflection`, `6. Report Compiler`), active section index, iteration counter (`iter X/Y`), and executed search queries.
+  2. **Sources:** Lists scraped URLs and indexed evidence chunks (`chunkPreviewMap` / `citationMap`) so users can cross-reference claims directly.
+  3. **Logs:** Streams real-time node JSON/reasoning output (`planner`, `reflection`) buffered via `sse-client.ts`, alongside the `Arize Phoenix Trace` deep-link.
 
 ---
 

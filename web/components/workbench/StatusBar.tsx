@@ -15,6 +15,7 @@ interface StatusBarProps {
   elapsedSeconds: number | null;
   citationCount: number;
   iterationLabel: string;
+  devMode: boolean;
   onStartService: (service: ServiceName) => void;
   onOpenPhoenix: (url: string) => void;
 }
@@ -48,6 +49,7 @@ export function StatusBar({
   elapsedSeconds,
   citationCount,
   iterationLabel,
+  devMode,
   onStartService,
   onOpenPhoenix,
 }: StatusBarProps) {
@@ -104,13 +106,67 @@ export function StatusBar({
     setOpenPopover((prev) => (prev === item.id ? null : item.id));
   };
 
+  const coreDeps = [
+    { id: "ollama" as const, dep: deps?.ollama },
+    { id: "qdrant" as const, dep: deps?.qdrant },
+  ];
+  const anyCoreStarting = coreDeps.some((d) => d.dep?.status === "starting");
+  const offlineCoreDeps = coreDeps.filter(
+    (d) => d.dep && d.dep.status !== "online" && d.dep.status !== "starting"
+  );
+  const allCoreOnline =
+    Boolean(deps) && coreDeps.every((d) => d.dep?.status === "online");
+  const customerStatus = allCoreOnline
+    ? "online"
+    : anyCoreStarting
+    ? "starting"
+    : offlineCoreDeps.length > 0
+    ? "offline"
+    : undefined;
+
+  const handleCustomerStart = () => {
+    for (const item of offlineCoreDeps) {
+      onStartService(item.id);
+    }
+  };
+
   return (
     <footer
       ref={barRef}
-      className="no-print relative flex h-6 shrink-0 items-center justify-between border-t border-hairline bg-rail px-3 font-mono text-[10.5px] text-ink-muted select-none"
+      className={`no-print relative flex h-6 shrink-0 items-center justify-between border-t border-hairline bg-rail px-3 text-[10.5px] text-ink-muted select-none ${
+        devMode ? "font-mono" : ""
+      }`}
     >
       {/* Left: Interactive Infrastructure Health Pills */}
-      <div className="flex items-center gap-2">
+      {!devMode ? (
+        <div className="flex items-center gap-2">
+          {allCoreOnline ? (
+            <span className="inline-flex items-center gap-1.5 px-1.5 py-0.5 text-ink-secondary">
+              <StatusDot status="online" />
+              <span>Ready</span>
+            </span>
+          ) : anyCoreStarting || !deps ? (
+            <span className="inline-flex items-center gap-1.5 px-1.5 py-0.5">
+              <StatusDot status={customerStatus} />
+              <span>
+                {anyCoreStarting
+                  ? "Starting local engine..."
+                  : "Checking local engine..."}
+              </span>
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={handleCustomerStart}
+              className="inline-flex items-center gap-1.5 rounded px-1.5 py-0.5 text-amber-300 transition-colors hover:bg-elevated hover:text-ink-primary"
+            >
+              <StatusDot status="offline" />
+              <span>Local engine offline — Start</span>
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="flex items-center gap-2">
         {serviceList.map((item) => {
           const status = item.dep?.status;
           const isClickableOffline =
@@ -202,17 +258,24 @@ export function StatusBar({
             </div>
           );
         })}
-      </div>
+        </div>
+      )}
 
       {/* Right: Session Telemetry */}
       <div className="flex items-center gap-3">
+        {devMode && (
+          <>
+            <span>
+              {providerConfig.provider}/{providerConfig.model}
+            </span>
+            <span>·</span>
+            <span>{iterationLabel}</span>
+            <span>·</span>
+          </>
+        )}
         <span>
-          {providerConfig.provider}/{providerConfig.model}
+          {citationCount} {devMode ? "citations" : citationCount === 1 ? "source" : "sources"}
         </span>
-        <span>·</span>
-        <span>{iterationLabel}</span>
-        <span>·</span>
-        <span>{citationCount} citations</span>
         {elapsedSeconds !== null && (
           <>
             <span>·</span>

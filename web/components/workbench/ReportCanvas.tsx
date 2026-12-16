@@ -5,7 +5,7 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
-import { Code2, Eye, Terminal } from "lucide-react";
+import { Code2, Eye, Sparkles, Terminal } from "lucide-react";
 import type { CitationMap } from "@/lib/types";
 import { normalizeInlineLatexSpacing } from "@/lib/markdown-utils";
 import { remarkCitations } from "@/lib/remark-citations";
@@ -19,6 +19,7 @@ interface ReportCanvasProps {
   isStreaming: boolean;
   activeSection: string | null;
   readingTheme: "obsidian" | "paper";
+  devMode: boolean;
   onInspectSource: (citationId: string) => void;
   onQuickPrompt: (prompt: string) => void;
 }
@@ -48,6 +49,7 @@ export function ReportCanvas({
   isStreaming,
   activeSection,
   readingTheme,
+  devMode,
   onInspectSource,
   onQuickPrompt,
 }: ReportCanvasProps) {
@@ -92,6 +94,7 @@ export function ReportCanvas({
               citationId={cid}
               citationMap={citationMap}
               paperMode={isPaper}
+              devMode={devMode}
               onInspectSource={onInspectSource}
             />
           );
@@ -111,6 +114,7 @@ export function ReportCanvas({
               resolvedMetadata={previewMeta}
               citationMap={citationMap}
               paperMode={isPaper}
+              devMode={devMode}
               onInspectSource={previewMeta ? onInspectSource : undefined}
             />
           );
@@ -118,7 +122,7 @@ export function ReportCanvas({
         return <span {...props} />;
       },
     };
-  }, [citationMap, chunkPreviewMap, isPaper, onInspectSource]);
+  }, [citationMap, chunkPreviewMap, devMode, isPaper, onInspectSource]);
 
   return (
     <div
@@ -196,42 +200,60 @@ export function ReportCanvas({
         {!markdown && !isStreaming ? (
           <div className="mx-auto flex h-full max-w-2xl flex-col justify-center">
             <div className="border-l-2 border-accent pl-4">
-              <div className="font-mono text-[11px] uppercase tracking-wider text-ink-muted">
-                Local Research Workbench
+              <div
+                className={`text-[11px] uppercase tracking-wider text-ink-muted ${
+                  devMode ? "font-mono" : ""
+                }`}
+              >
+                {devMode ? "Local Research Workbench" : "Private Research Assistant"}
               </div>
               <h1 className="mt-1 text-xl font-semibold tracking-tight text-ink-primary">
-                Autonomous Deep Research on Local Hardware
+                {devMode
+                  ? "Autonomous Deep Research on Local Hardware"
+                  : "Deep Research, Completely Private"}
               </h1>
               <p className="mt-2 text-xs leading-relaxed text-ink-secondary">
-                Enter a research topic below. The LangGraph state machine will decompose queries,
-                scrape SSRF-guarded sources, run CPU-offloaded Qdrant hybrid RAG + reranking,
-                synthesize grounded sections, and compile sequential citations.
+                {devMode
+                  ? "Enter a research topic below. The LangGraph state machine will decompose queries, scrape SSRF-guarded sources, run CPU-offloaded Qdrant hybrid RAG + reranking, synthesize grounded sections, and compile sequential citations."
+                  : "Ask any question to search the web, read sources, and compile a cited research brief—running locally on your machine."}
               </p>
             </div>
 
             <div className="mt-6 grid gap-2 sm:grid-cols-2">
-              {[
-                "Compare FlashAttention-3 vs PagedAttention memory bottlenecks on consumer GPUs",
-                "Analyze QLoRA NF4 quantization trade-offs for 3B tool-calling models",
-              ].map((sample) => (
+              {(devMode
+                ? [
+                    "Compare FlashAttention-3 vs PagedAttention memory bottlenecks on consumer GPUs",
+                    "Analyze QLoRA NF4 quantization trade-offs for 3B tool-calling models",
+                  ]
+                : [
+                    "Compare grid-scale battery storage technologies: LFP vs sodium-ion vs flow batteries",
+                    "Summarize recent empirical studies on remote work productivity and team collaboration",
+                  ]
+              ).map((sample) => (
                 <button
                   key={sample}
                   type="button"
                   onClick={() => onQuickPrompt(sample)}
                   className="flex items-start gap-2 rounded border border-hairline bg-panel p-3 text-left text-xs text-ink-secondary transition-colors hover:border-accent/50 hover:bg-elevated hover:text-ink-primary"
                 >
-                  <Terminal className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
+                  {devMode ? (
+                    <Terminal className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
+                  ) : (
+                    <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
+                  )}
                   <span className="leading-snug">{sample}</span>
                 </button>
               ))}
             </div>
 
-            <div className="mt-6 flex flex-wrap gap-x-5 gap-y-1.5 font-mono text-[11px] text-ink-muted">
-              <span>Ctrl+Enter Run</span>
-              <span>Ctrl+B Toggle Sidebar</span>
-              <span>Ctrl+J Toggle Inspector</span>
-              <span>Ctrl+K Focus Prompt</span>
-            </div>
+            {devMode && (
+              <div className="mt-6 flex flex-wrap gap-x-5 gap-y-1.5 font-mono text-[11px] text-ink-muted">
+                <span>Ctrl+Enter Run</span>
+                <span>Ctrl+B Toggle Sidebar</span>
+                <span>Ctrl+J Toggle Inspector</span>
+                <span>Ctrl+K Focus Prompt</span>
+              </div>
+            )}
           </div>
         ) : !markdown && isStreaming ? (
           <div className="mx-auto max-w-[780px] space-y-3">

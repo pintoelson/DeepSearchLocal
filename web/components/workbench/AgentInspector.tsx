@@ -12,7 +12,16 @@ import {
   Search,
   XCircle,
 } from "lucide-react";
-import type { CitationMap, NodeStepState } from "@/lib/types";
+import type { CitationMap, NodeStepState, PipelineNodeId } from "@/lib/types";
+
+const CUSTOMER_STEP_LABELS: Record<PipelineNodeId, string> = {
+  planner: "1. Planning",
+  search_scrape: "2. Searching",
+  ingestion: "3. Reading Sources",
+  synthesis: "4. Writing Report",
+  reflection: "5. Reviewing Gaps",
+  compiler: "6. Finalizing",
+};
 
 interface AgentInspectorProps {
   steps: NodeStepState[];
@@ -26,6 +35,7 @@ interface AgentInspectorProps {
   traceId: string | null;
   traceUrl: string | null;
   activeTab: "pipeline" | "sources" | "logs";
+  devMode: boolean;
   onTabChange: (tab: "pipeline" | "sources" | "logs") => void;
   onOpenTrace: () => void;
 }
@@ -63,6 +73,7 @@ export function AgentInspector({
   traceId,
   traceUrl,
   activeTab,
+  devMode,
   onTabChange,
   onOpenTrace,
 }: AgentInspectorProps) {
@@ -105,14 +116,22 @@ export function AgentInspector({
       <div className="flex h-9 shrink-0 items-center justify-between border-b border-hairline px-2">
         <div className="flex items-center gap-1">
           {(
-            [
-              { id: "pipeline", label: "Pipeline" },
-              {
-                id: "sources",
-                label: `Sources (${citationEntries.length || scrapedUrls.length})`,
-              },
-              { id: "logs", label: "Logs" },
-            ] as const
+            devMode
+              ? ([
+                  { id: "pipeline", label: "Pipeline" },
+                  {
+                    id: "sources",
+                    label: `Sources (${citationEntries.length || scrapedUrls.length})`,
+                  },
+                  { id: "logs", label: "Logs" },
+                ] as const)
+              : ([
+                  { id: "pipeline", label: "Progress" },
+                  {
+                    id: "sources",
+                    label: `Sources (${citationEntries.length || scrapedUrls.length})`,
+                  },
+                ] as const)
           ).map((tab) => {
             const active = activeTab === tab.id;
             return (
@@ -132,9 +151,11 @@ export function AgentInspector({
           })}
         </div>
 
-        <span className="rounded border border-hairline bg-rail px-1.5 py-0.5 font-mono text-[10px] text-ink-muted">
-          iter {iteration}/{maxIterations}
-        </span>
+        {devMode && (
+          <span className="rounded border border-hairline bg-rail px-1.5 py-0.5 font-mono text-[10px] text-ink-muted">
+            iter {iteration}/{maxIterations}
+          </span>
+        )}
       </div>
 
       {/* Tab Content */}
@@ -143,8 +164,12 @@ export function AgentInspector({
           <div className="space-y-4">
             {/* 6-Node LangGraph Execution Timeline */}
             <div>
-              <div className="mb-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-                LangGraph Execution
+              <div
+                className={`mb-2 text-[10px] font-semibold uppercase tracking-wider text-ink-muted ${
+                  devMode ? "font-mono" : ""
+                }`}
+              >
+                {devMode ? "LangGraph Execution" : "Research Progress"}
               </div>
               <div className="space-y-1.5">
                 {steps.map((step) => (
@@ -160,14 +185,16 @@ export function AgentInspector({
                       <div className="flex items-center gap-2">
                         <StepIcon status={step.status} />
                         <span className="text-xs font-medium text-ink-primary">
-                          {step.label}
+                          {devMode ? step.label : CUSTOMER_STEP_LABELS[step.id]}
                         </span>
                       </div>
-                      <span className="font-mono text-[10px] text-ink-muted">
-                        {step.status}
-                      </span>
+                      {devMode && (
+                        <span className="font-mono text-[10px] text-ink-muted">
+                          {step.status}
+                        </span>
+                      )}
                     </div>
-                    {step.detail && (
+                    {devMode && step.detail && (
                       <p className="mt-1 pl-5.5 font-mono text-[10.5px] leading-snug text-ink-secondary">
                         {step.detail}
                       </p>
@@ -178,7 +205,7 @@ export function AgentInspector({
             </div>
 
             {/* Search Queries */}
-            {searchQueries.length > 0 && (
+            {devMode && searchQueries.length > 0 && (
               <div>
                 <div className="mb-1.5 flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
                   <Search className="h-3 w-3" />
@@ -299,7 +326,7 @@ export function AgentInspector({
           </div>
         )}
 
-        {activeTab === "logs" && (
+        {devMode && activeTab === "logs" && (
           <div className="space-y-3">
             {traceUrl && (
               <div className="flex items-center justify-between rounded border border-hairline bg-rail px-2.5 py-2">

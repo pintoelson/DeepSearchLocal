@@ -48,6 +48,16 @@ const INITIAL_STEPS: NodeStepState[] = [
 ];
 
 const PROVIDER_STORAGE_KEY = "deepsearch.provider_config.v1";
+const DEV_MODE_STORAGE_KEY = "deepsearch.dev_mode.v1";
+
+const CUSTOMER_NODE_LABELS: Record<PipelineNodeId, string> = {
+  planner: "Planning research",
+  search_scrape: "Searching sources",
+  ingestion: "Reading sources",
+  synthesis: "Writing report",
+  reflection: "Reviewing gaps",
+  compiler: "Finalizing brief",
+};
 
 function sanitizeFilename(topic: string): string {
   const base = topic
@@ -60,8 +70,9 @@ function sanitizeFilename(topic: string): string {
 
 export default function WorkbenchPage() {
   // Layout & Theme State
+  const [devMode, setDevMode] = useState(false);
   const [leftOpen, setLeftOpen] = useState(true);
-  const [rightOpen, setRightOpen] = useState(true);
+  const [rightOpen, setRightOpen] = useState(false);
   const [readingTheme, setReadingTheme] = useState<"obsidian" | "paper">("obsidian");
   const [inspectorTab, setInspectorTab] = useState<"pipeline" | "sources" | "logs">("pipeline");
   const [providerModalOpen, setProviderModalOpen] = useState(false);
@@ -227,10 +238,40 @@ export default function WorkbenchPage() {
   }, [isStreaming]);
 
   // Global IDE keyboard shortcuts
+  const toggleDevMode = useCallback(() => {
+    setDevMode((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(DEV_MODE_STORAGE_KEY, String(next));
+      } catch {
+        // Ignore storage errors
+      }
+      if (!next) {
+        setInspectorTab((tab) => (tab === "logs" ? "sources" : tab));
+      }
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    try {
+      const stored = window.localStorage.getItem(DEV_MODE_STORAGE_KEY);
+      if (stored === "true") {
+        setDevMode(true);
+        setRightOpen(true);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey)) return;
-      if (e.key.toLowerCase() === "b") {
+      if (e.shiftKey && e.key.toLowerCase() === "d") {
+        e.preventDefault();
+        toggleDevMode();
+      } else if (e.key.toLowerCase() === "b") {
         e.preventDefault();
         setLeftOpen((prev) => !prev);
       } else if (e.key.toLowerCase() === "j") {
@@ -243,7 +284,7 @@ export default function WorkbenchPage() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [toggleDevMode]);
 
   const handleSaveProviderConfig = (next: ProviderConfig) => {
     setProviderConfig(next);
@@ -538,11 +579,18 @@ export default function WorkbenchPage() {
   };
 
   const activeNode = steps.find((s) => s.status === "active");
+  const activeNodeBaseLabel = activeNode
+    ? devMode
+      ? activeNode.label
+      : CUSTOMER_NODE_LABELS[activeNode.id]
+    : devMode
+    ? "Running"
+    : "Researching";
   const activeNodeLabel = activeNode
     ? activeSection && activeNode.id === "synthesis"
-      ? `${activeNode.label}: ${activeSection}`
-      : activeNode.label
-    : "Running";
+      ? `${activeNodeBaseLabel}: ${activeSection}`
+      : activeNodeBaseLabel
+    : activeNodeBaseLabel;
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-rail text-ink-primary">
@@ -550,6 +598,8 @@ export default function WorkbenchPage() {
         topic={topic}
         isStreaming={isStreaming}
         activeNodeLabel={activeNodeLabel}
+        devMode={devMode}
+        onToggleDevMode={toggleDevMode}
         readingTheme={readingTheme}
         onToggleReadingTheme={() =>
           setReadingTheme((prev) => (prev === "obsidian" ? "paper" : "obsidian"))
@@ -589,6 +639,7 @@ export default function WorkbenchPage() {
             isStreaming={isStreaming}
             activeSection={activeSection}
             readingTheme={readingTheme}
+            devMode={devMode}
             onInspectSource={handleInspectSource}
             onQuickPrompt={(sample) => {
               setPrompt(sample);
@@ -606,6 +657,7 @@ export default function WorkbenchPage() {
             onRetainCollectionChange={setRetainCollection}
             providerConfig={providerConfig}
             isStreaming={isStreaming}
+            devMode={devMode}
             onSubmit={() => void handleRunResearch()}
             onStop={handleStopResearch}
             onOpenProviderModal={() => setProviderModalOpen(true)}
@@ -625,6 +677,7 @@ export default function WorkbenchPage() {
             traceId={traceId}
             traceUrl={traceUrl}
             activeTab={inspectorTab}
+            devMode={devMode}
             onTabChange={setInspectorTab}
             onOpenTrace={handleOpenTrace}
           />
@@ -637,6 +690,7 @@ export default function WorkbenchPage() {
         elapsedSeconds={elapsedSeconds}
         citationCount={Object.keys(citationMap).length}
         iterationLabel={`iter ${iteration}/${activeMaxIterations}`}
+        devMode={devMode}
         onStartService={(svc) => void handleStartService(svc)}
         onOpenPhoenix={(url) => void openPhoenixWindow(url)}
       />
@@ -645,6 +699,7 @@ export default function WorkbenchPage() {
         open={providerModalOpen}
         modelsInfo={modelsInfo}
         value={providerConfig}
+        devMode={devMode}
         onClose={() => setProviderModalOpen(false)}
         onSave={handleSaveProviderConfig}
       />

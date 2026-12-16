@@ -14,9 +14,21 @@ interface ComposerBarProps {
   onRetainCollectionChange: (value: boolean) => void;
   providerConfig: ProviderConfig;
   isStreaming: boolean;
+  devMode: boolean;
   onSubmit: () => void;
   onStop: () => void;
   onOpenProviderModal: () => void;
+}
+
+function formatCustomerModelLabel(config: ProviderConfig): string {
+  const providerLabels: Record<ProviderConfig["provider"], string> = {
+    ollama: "Local AI",
+    openrouter: "OpenRouter",
+    openai: "OpenAI",
+    anthropic: "Anthropic",
+    custom: "Custom AI",
+  };
+  return `${providerLabels[config.provider]} · ${config.model}`;
 }
 
 export function ComposerBar({
@@ -29,6 +41,7 @@ export function ComposerBar({
   onRetainCollectionChange,
   providerConfig,
   isStreaming,
+  devMode,
   onSubmit,
   onStop,
   onOpenProviderModal,
@@ -52,7 +65,11 @@ export function ComposerBar({
           onChange={(e) => onPromptChange(e.target.value)}
           onKeyDown={handleKeyDown}
           disabled={isStreaming}
-          placeholder="Ask DeepSearch-Local to investigate a topic... (Ctrl+Enter to run)"
+          placeholder={
+            devMode
+              ? "Ask DeepSearch-Local to investigate a topic... (Ctrl+Enter to run)"
+              : "Ask a research question..."
+          }
           className="w-full resize-none bg-transparent px-3.5 pt-2.5 pb-1.5 text-[13px] text-ink-primary placeholder:text-ink-muted focus:outline-none disabled:opacity-60"
         />
 
@@ -64,17 +81,29 @@ export function ComposerBar({
               type="button"
               onClick={onOpenProviderModal}
               disabled={isStreaming}
-              className="inline-flex h-6 items-center gap-1.5 rounded border border-hairline bg-rail px-2 font-mono text-[11px] text-ink-secondary transition-colors hover:border-accent/50 hover:text-ink-primary disabled:opacity-50"
-              title="Configure local Ollama or cloud LLM provider"
+              className={`inline-flex h-6 items-center gap-1.5 rounded border border-hairline bg-rail px-2 text-[11px] text-ink-secondary transition-colors hover:border-accent/50 hover:text-ink-primary disabled:opacity-50 ${
+                devMode ? "font-mono" : ""
+              }`}
+              title={
+                devMode
+                  ? "Configure local Ollama or cloud LLM provider"
+                  : "Choose AI model"
+              }
             >
               <Cpu className="h-3 w-3 text-accent" />
               <span className="max-w-[220px] truncate">
-                {providerConfig.provider} / {providerConfig.model}
+                {devMode
+                  ? `${providerConfig.provider} / ${providerConfig.model}`
+                  : formatCustomerModelLabel(providerConfig)}
               </span>
             </button>
 
             {/* Reflection Depth Selector */}
-            <label className="inline-flex h-6 items-center gap-1.5 rounded border border-hairline bg-rail px-2 font-mono text-[11px] text-ink-secondary">
+            <label
+              className={`inline-flex h-6 items-center gap-1.5 rounded border border-hairline bg-rail px-2 text-[11px] text-ink-secondary ${
+                devMode ? "font-mono" : ""
+              }`}
+            >
               <SlidersHorizontal className="h-3 w-3 text-ink-muted" />
               <span>Depth</span>
               <select
@@ -83,35 +112,63 @@ export function ComposerBar({
                 disabled={isStreaming}
                 className="bg-transparent text-ink-primary focus:outline-none"
               >
-                <option value={0} className="bg-panel">
-                  0 (Single-pass)
-                </option>
-                <option value={1} className="bg-panel">
-                  1 (Standard)
-                </option>
-                <option value={2} className="bg-panel">
-                  2 (Deep)
-                </option>
-                <option value={3} className="bg-panel">
-                  3 (Thorough)
-                </option>
-                <option value={5} className="bg-panel">
-                  5 (Max)
-                </option>
+                {devMode ? (
+                  <>
+                    <option value={0} className="bg-panel">
+                      0 (Single-pass)
+                    </option>
+                    <option value={1} className="bg-panel">
+                      1 (Standard)
+                    </option>
+                    <option value={2} className="bg-panel">
+                      2 (Deep)
+                    </option>
+                    <option value={3} className="bg-panel">
+                      3 (Thorough)
+                    </option>
+                    <option value={5} className="bg-panel">
+                      5 (Max)
+                    </option>
+                  </>
+                ) : (
+                  <>
+                    <option value={0} className="bg-panel">
+                      Quick
+                    </option>
+                    <option value={1} className="bg-panel">
+                      Standard
+                    </option>
+                    {maxIterations === 2 && (
+                      <option value={2} className="bg-panel">
+                        Standard+
+                      </option>
+                    )}
+                    <option value={3} className="bg-panel">
+                      Deep
+                    </option>
+                    {maxIterations === 5 && (
+                      <option value={5} className="bg-panel">
+                        Max
+                      </option>
+                    )}
+                  </>
+                )}
               </select>
             </label>
 
             {/* Retain Qdrant Collection */}
-            <label className="inline-flex h-6 cursor-pointer items-center gap-1.5 rounded border border-hairline bg-rail px-2 font-mono text-[11px] text-ink-secondary select-none hover:text-ink-primary">
-              <input
-                type="checkbox"
-                checked={retainCollection}
-                onChange={(e) => onRetainCollectionChange(e.target.checked)}
-                disabled={isStreaming}
-                className="h-3 w-3 accent-[#5b8def]"
-              />
-              <span>Retain RAG</span>
-            </label>
+            {devMode && (
+              <label className="inline-flex h-6 cursor-pointer items-center gap-1.5 rounded border border-hairline bg-rail px-2 font-mono text-[11px] text-ink-secondary select-none hover:text-ink-primary">
+                <input
+                  type="checkbox"
+                  checked={retainCollection}
+                  onChange={(e) => onRetainCollectionChange(e.target.checked)}
+                  disabled={isStreaming}
+                  className="h-3 w-3 accent-[#5b8def]"
+                />
+                <span>Retain RAG</span>
+              </label>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
@@ -131,7 +188,7 @@ export function ComposerBar({
                 disabled={!prompt.trim()}
                 className="inline-flex h-6 items-center gap-1 rounded bg-accent px-2.5 text-[11.5px] font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                <span>Run</span>
+                <span>{devMode ? "Run" : "Research"}</span>
                 <ArrowUp className="h-3 w-3" />
               </button>
             )}

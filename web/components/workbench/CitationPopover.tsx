@@ -10,6 +10,7 @@ interface CitationPopoverProps {
   displayLabel?: string;
   resolvedMetadata?: CitationMap[string];
   paperMode?: boolean;
+  devMode?: boolean;
   onInspectSource?: (citationId: string) => void;
 }
 
@@ -27,13 +28,42 @@ export function CitationPopover({
   displayLabel,
   resolvedMetadata,
   paperMode = false,
+  devMode = false,
   onInspectSource,
 }: CitationPopoverProps) {
   const [open, setOpen] = useState(false);
+  const [pinned, setPinned] = useState(false);
+  const [placement, setPlacement] = useState<{ alignRight: boolean; openUp: boolean }>({
+    alignRight: false,
+    openUp: false,
+  });
   const containerRef = useRef<HTMLSpanElement>(null);
+  const openTimerRef = useRef<number | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
   const metadata =
     resolvedMetadata || citationMap[citationId] || citationMap[`[${citationId}]`];
   const badgeText = displayLabel || `[${citationId}]`;
+
+  const clearTimers = () => {
+    if (openTimerRef.current !== null) {
+      window.clearTimeout(openTimerRef.current);
+      openTimerRef.current = null;
+    }
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
+  const updatePlacement = () => {
+    if (!containerRef.current) return;
+    const rect = containerRef.current.getBoundingClientRect();
+    const alignRight = rect.left + 336 > window.innerWidth;
+    const openUp = rect.bottom + 240 > window.innerHeight && rect.top > 240;
+    setPlacement({ alignRight, openUp });
+  };
+
+  useEffect(() => clearTimers, []);
 
   useEffect(() => {
     if (!open) return;
@@ -44,11 +74,13 @@ export function CitationPopover({
         !containerRef.current.contains(event.target as Node)
       ) {
         setOpen(false);
+        setPinned(false);
       }
     };
     const handleEsc = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setOpen(false);
+        setPinned(false);
       }
     };
 
@@ -60,20 +92,56 @@ export function CitationPopover({
     };
   }, [open]);
 
+  const handleMouseEnter = () => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+    if (open) return;
+    openTimerRef.current = window.setTimeout(() => {
+      updatePlacement();
+      setOpen(true);
+    }, 80);
+  };
+
+  const handleMouseLeave = () => {
+    if (openTimerRef.current !== null) {
+      window.clearTimeout(openTimerRef.current);
+      openTimerRef.current = null;
+    }
+    if (pinned) return;
+    closeTimerRef.current = window.setTimeout(() => {
+      setOpen(false);
+    }, 150);
+  };
+
   return (
-    <span ref={containerRef} className="relative inline-block align-baseline">
+    <span
+      ref={containerRef}
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
+      className="relative inline-block align-baseline"
+    >
       <button
         type="button"
         onClick={() => {
-          setOpen((prev) => !prev);
-          onInspectSource?.(citationId);
+          clearTimers();
+          updatePlacement();
+          if (pinned && open) {
+            setPinned(false);
+            setOpen(false);
+          } else {
+            setPinned(true);
+            setOpen(true);
+            onInspectSource?.(citationId);
+          }
         }}
         className={`mx-0.5 inline-flex items-center rounded border px-1 py-0 font-mono text-[11px] font-medium leading-4 transition-colors ${
           paperMode
             ? "border-blue-300 bg-blue-50 text-blue-700 hover:bg-blue-100"
             : "border-accent/35 bg-accent/10 text-accent hover:bg-accent/20"
         }`}
-        title={metadata?.title || `Citation ${badgeText}`}
+        aria-label={metadata?.title || `Citation ${badgeText}`}
       >
         {badgeText}
       </button>
@@ -82,7 +150,9 @@ export function CitationPopover({
         <span
           role="dialog"
           aria-label={`Citation ${citationId}`}
-          className="no-print absolute left-0 top-6 z-40 block w-80 rounded border border-hairline bg-panel p-3 text-left text-ink-primary shadow-2xl"
+          className={`no-print absolute z-40 block w-80 rounded border border-hairline bg-panel p-3 text-left text-ink-primary shadow-2xl ${
+            placement.alignRight ? "right-0" : "left-0"
+          } ${placement.openUp ? "bottom-6" : "top-6"}`}
         >
           <span className="flex items-start justify-between gap-2 border-b border-hairline pb-2">
             <span className="flex min-w-0 items-center gap-1.5">
@@ -95,7 +165,10 @@ export function CitationPopover({
             </span>
             <button
               type="button"
-              onClick={() => setOpen(false)}
+              onClick={() => {
+                setOpen(false);
+                setPinned(false);
+              }}
               className="rounded p-0.5 text-ink-muted hover:bg-elevated hover:text-ink-primary"
               aria-label="Close citation popover"
             >
@@ -124,7 +197,7 @@ export function CitationPopover({
                 </span>
               )}
 
-              {metadata.chunk_id && (
+              {devMode && metadata.chunk_id && (
                 <span className="block font-mono text-[10px] text-ink-muted">
                   chunk: {metadata.chunk_id}
                 </span>

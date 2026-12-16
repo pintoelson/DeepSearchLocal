@@ -8,6 +8,7 @@ interface ProviderModalProps {
   open: boolean;
   modelsInfo: ModelsResponse | null;
   value: ProviderConfig;
+  devMode: boolean;
   onClose: () => void;
   onSave: (next: ProviderConfig) => void;
 }
@@ -16,6 +17,7 @@ export function ProviderModal({
   open,
   modelsInfo,
   value,
+  devMode,
   onClose,
   onSave,
 }: ProviderModalProps) {
@@ -51,7 +53,7 @@ export function ProviderModal({
   const presets = modelsInfo?.providers || [
     {
       id: "ollama" as const,
-      label: "Ollama (Local)",
+      label: devMode ? "Ollama (Local)" : "Local AI (Private)",
       requires_api_key: false,
       default_base_url: "http://localhost:11434",
       has_env_key: false,
@@ -143,7 +145,7 @@ export function ProviderModal({
           <div className="flex items-center gap-2">
             <Server className="h-4 w-4 text-accent" />
             <h2 className="text-xs font-semibold tracking-tight text-ink-primary">
-              Agent Harness Model & Provider
+              {devMode ? "Agent Harness Model & Provider" : "AI Model Settings"}
             </h2>
           </div>
           <button

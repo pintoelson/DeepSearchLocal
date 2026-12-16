@@ -2,6 +2,7 @@
 
 import {
   Activity,
+  Code2,
   Download,
   FileText,
   Moon,
@@ -15,6 +16,8 @@ interface TopBarProps {
   topic: string;
   isStreaming: boolean;
   activeNodeLabel: string;
+  devMode: boolean;
+  onToggleDevMode: () => void;
   readingTheme: "obsidian" | "paper";
   onToggleReadingTheme: () => void;
   leftOpen: boolean;
@@ -32,6 +35,8 @@ export function TopBar({
   topic,
   isStreaming,
   activeNodeLabel,
+  devMode,
+  onToggleDevMode,
   readingTheme,
   onToggleReadingTheme,
   leftOpen,
@@ -78,7 +83,11 @@ export function TopBar({
         </div>
 
         {isStreaming && (
-          <span className="ml-2 inline-flex items-center gap-1.5 rounded border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-mono text-[11px] text-amber-300">
+          <span
+            className={`ml-2 inline-flex items-center gap-1.5 rounded border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-300 ${
+              devMode ? "font-mono" : ""
+            }`}
+          >
             <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-400" />
             {activeNodeLabel}
           </span>
@@ -110,7 +119,7 @@ export function TopBar({
           )}
         </button>
 
-        {traceUrl && (
+        {devMode && traceUrl && (
           <button
             type="button"
             onClick={onOpenTrace}
@@ -121,6 +130,24 @@ export function TopBar({
             <span>Phoenix Trace</span>
           </button>
         )}
+
+        <button
+          type="button"
+          onClick={onToggleDevMode}
+          title={
+            devMode
+              ? "Switch to Customer UI (Ctrl+Shift+D)"
+              : "Enable Developer Mode (Ctrl+Shift+D)"
+          }
+          className={`inline-flex h-7 items-center gap-1 rounded border px-2 text-[11px] transition-colors ${
+            devMode
+              ? "border-accent/50 bg-accent/15 text-accent"
+              : "border-hairline bg-panel text-ink-muted hover:bg-elevated hover:text-ink-primary"
+          }`}
+        >
+          <Code2 className="h-3 w-3" />
+          {devMode && <span className="font-mono">Dev</span>}
+        </button>
 
         <button
           type="button"
