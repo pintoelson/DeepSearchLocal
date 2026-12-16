@@ -3,7 +3,7 @@ services:
   # Qdrant Vector Database (Ephemeral RAG Collections)
   # ==========================================
   qdrant:
-    image: qdrant/qdrant:v1.12.1
+    image: qdrant/qdrant:v1.17.0
     container_name: deepsearch-qdrant
     restart: unless-stopped
     ports:

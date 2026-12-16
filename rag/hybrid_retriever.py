@@ -105,18 +105,7 @@ class HybridRetriever:
                     )
                 )
 
-            # In local :memory: mode or custom rrf_k != 60, pass parameterized RrfQuery so
-            # qdrant-client honors self.rrf_k (local Fusion.RRF defaults to k=2).
-            # Remote Qdrant Server < 1.17 (such as docker-compose qdrant:v1.12.1) only supports
-            # FusionQuery(Fusion.RRF) (hardcoded k=60).
-            use_parameterized_rrf = self.rrf_k != 60 or getattr(
-                self.vector_store, "use_memory", False
-            )
-            fusion_query: models.FusionQuery | models.RrfQuery = (
-                models.RrfQuery(rrf=models.Rrf(k=self.rrf_k))
-                if use_parameterized_rrf
-                else models.FusionQuery(fusion=models.Fusion.RRF)
-            )
+            fusion_query = models.RrfQuery(rrf=models.Rrf(k=self.rrf_k))
             response = self.vector_store.client.query_points(
                 collection_name=collection_name,
                 prefetch=prefetch_queries,

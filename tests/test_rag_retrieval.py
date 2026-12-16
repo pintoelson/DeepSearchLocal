@@ -99,3 +99,26 @@ def test_hybrid_retriever_custom_rrf_k_uses_rrf_query(hybrid_setup):
     assert len(res_default) > 0
     assert len(res_k10) > 0
     assert res_k10[0].rrf_score > res_default[0].rrf_score
+
+
+def test_hybrid_retriever_always_uses_rrf_query_when_remote(monkeypatch):
+    """Verify RrfQuery is used uniformly even when use_memory=False and rrf_k=60."""
+    from unittest.mock import MagicMock
+    from qdrant_client import models
+
+    mock_store = MagicMock()
+    mock_store.use_memory = False
+    mock_store._resolve_collection_name.return_value = "session_123"
+    mock_store.embedding_pipeline.embed_query_dense.return_value = [0.1] * 384
+    mock_store.embedding_pipeline.embed_query_sparse.return_value = {
+        "indices": [1, 2],
+        "values": [0.5, 0.5],
+    }
+    mock_store.client.query_points.return_value = MagicMock(points=[])
+
+    retriever = HybridRetriever(vector_store=mock_store, rrf_k=60)
+    retriever.retrieve(session_id="123", query="test query", top_k=5)
+
+    call_kwargs = mock_store.client.query_points.call_args.kwargs
+    assert isinstance(call_kwargs["query"], models.RrfQuery)
+    assert call_kwargs["query"].rrf.k == 60

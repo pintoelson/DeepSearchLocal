@@ -154,7 +154,7 @@ This smooth curve ensures that an item appearing at Rank 5 in **both** Dense and
 
 ### Server-Side Qdrant Prefetch vs. Python-Side Merging
 Instead of pulling 50 dense results and 50 sparse results into Python over HTTP/gRPC and executing RRF in Python:
-- **Qdrant Server-Side Prefetch:** `HybridRetriever` (`rag/hybrid_retriever.py`, default `rrf_k=60`) dispatches dense and sparse `models.Prefetch` sub-queries inside Qdrant (`models.FusionQuery(fusion=models.Fusion.RRF)` for remote Docker `qdrant:v1.12.1` compatibility at `k=60`, and `models.RrfQuery(rrf=models.Rrf(k=rrf_k))` in `:memory:` mode or custom smoothing constants on Qdrant `v1.17+`), letting Qdrant's engine fuse and return the Top-15 directly over the wire. This cuts serialization latency by >70%. (It also supports `dense_only` and `sparse_only` modes for retrieval ablation benchmarking.)
+- **Qdrant Server-Side Prefetch:** `HybridRetriever` (`rag/hybrid_retriever.py`, default `rrf_k=60`) dispatches dense and sparse `models.Prefetch` sub-queries inside Qdrant using `models.RrfQuery(rrf=models.Rrf(k=rrf_k))` (supported by both `:memory:` mode and Qdrant `v1.17+`), letting Qdrant's engine fuse and return the Top-15 directly over the wire. This cuts serialization latency by >70%. (It also supports `dense_only` and `sparse_only` modes for retrieval ablation benchmarking.)
 
 ---
 
