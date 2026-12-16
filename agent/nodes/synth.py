@@ -10,8 +10,10 @@ from agent.llm import BaseAgentLLM, emit_progress, stream_context
 from agent.prompts.synth_prompts import (
     SYNTH_REVISION_SYSTEM_PROMPT,
     SYNTH_SYSTEM_PROMPT,
+    build_chunk_alias_map,
     build_synth_revision_user_prompt,
     build_synth_user_prompt,
+    rewrite_chunk_aliases_in_text,
 )
 from agent.state import ResearchState, merge_section_contexts
 from mcp_server.tools.search import extract_relevance_terms
@@ -53,12 +55,13 @@ _WRAPPER_TAG_PATTERN = re.compile(
 _LEAKED_PROMPT_SECTION_PATTERN = re.compile(
     r"(?im)^[ \t]*(?:#{1,6}[ \t]+|\*\*)?"
     r"(?:Newly Retrieved Evidence Passages|Verified Evidence Passages|"
-    r"Identified Information Gaps to Address|Full Report Outline Context|"
-    r"Instructions)\s*:?\*{0,2}[ \t]*\n[\s\S]*?(?=\n#{1,6}[ \t]+|\Z)"
+    r"Evidence Passages|Evidence Coverage Warning|"
+    r"Identified Information Gaps to Address|Information Gaps|"
+    r"Full Report Outline Context|Outline|Instructions)\s*:?\*{0,2}[ \t]*\n[\s\S]*?(?=\n#{1,6}[ \t]+|\Z)"
 )
 _LEAKED_HEADER_LINE_PATTERN = re.compile(
     r"(?im)^[ \t]*(?:#{1,6}[ \t]+|\*\*)?"
-    r"(?:Current Section Draft|Target Section(?: to (?:Write|Revise))?|Research Topic)"
+    r"(?:Current Section Draft|Current Draft|Target Section(?: to (?:Write|Revise))?|Research Topic)"
     r"\s*:?\*{0,2}[ \t]*(?:\n|$)"
 )
 _LEAKED_CHUNK_BLOCK_PATTERN = re.compile(
@@ -313,7 +316,17 @@ async def synthesis_loop(
                 uncovered_terms,
             )
 
-        # 3. Formulate grounded generation prompt
+        # 3. Formulate grounded generation prompt with short c1..cN chunk aliases
+        extra_draft_cids = (
+            re.findall(r"\[\^([a-zA-Z0-9_-]+)\]", state.sections[section_title])
+            if is_revision
+            else None
+        )
+        cid_to_alias, alias_to_cid = build_chunk_alias_map(
+            evidence_chunk_dicts,
+            extra_chunk_ids=extra_draft_cids,
+        )
+
         if is_revision:
             messages = [
                 {"role": "system", "content": SYNTH_REVISION_SYSTEM_PROMPT},
@@ -326,6 +339,7 @@ async def synthesis_loop(
                         unresolved_gaps=state.unresolved_gaps,
                         new_evidence_chunks=evidence_chunk_dicts,
                         uncovered_terms=uncovered_terms,
+                        alias_map=cid_to_alias,
                     ),
                 },
             ]
@@ -340,6 +354,7 @@ async def synthesis_loop(
                         outline=state.outline,
                         evidence_chunks=evidence_chunk_dicts,
                         uncovered_terms=uncovered_terms,
+                        alias_map=cid_to_alias,
                     ),
                 },
             ]
@@ -359,6 +374,7 @@ async def synthesis_loop(
 
         raw_trimmed = draft_text.strip()
         clean_draft = sanitize_synthesized_section(raw_trimmed)
+        clean_draft = rewrite_chunk_aliases_in_text(clean_draft, alias_to_cid)
         if not clean_draft:
             clean_draft = (
                 sanitize_synthesized_section(state.sections[section_title])
@@ -368,7 +384,7 @@ async def synthesis_loop(
             if not clean_draft:
                 clean_draft = _build_insufficient_evidence_note(section_title, state.research_topic)
 
-        if clean_draft != raw_trimmed:
+        if clean_draft != rewrite_chunk_aliases_in_text(raw_trimmed, alias_to_cid):
             logger.warning(
                 "Sanitized prompt leakage from section '%s' (%d -> %d chars)",
                 section_title,

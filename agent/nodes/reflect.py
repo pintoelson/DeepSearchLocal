@@ -50,6 +50,39 @@ def _append_unique_strings(target: list[str], candidates: Any) -> None:
             target.append(item)
 
 
+async def _generate_reflection_json(
+    llm: BaseAgentLLM,
+    messages: list[dict[str, str]],
+    current_iter: int,
+) -> dict[str, Any]:
+    """Invoke the reflection LLM and retry once at temperature=0.0 if JSON parsing fails."""
+    with stream_context("reflection", iteration=current_iter):
+        raw_output = await llm.agenerate(messages, temperature=0.2, max_tokens=1500)
+    try:
+        parsed = StructuredOutputParser.extract_json(raw_output)
+        if not isinstance(parsed, dict):
+            raise TypeError(f"Expected JSON object from reflection, got {type(parsed).__name__}")
+        return parsed
+    except Exception:  # noqa: BLE001
+        retry_messages = [
+            *messages,
+            {
+                "role": "user",
+                "content": (
+                    "Your previous response was not valid complete JSON. "
+                    "Return ONLY a single valid compact JSON object matching the required schema "
+                    "(max 3 short unresolved_gaps, max 4 short follow_up_queries)."
+                ),
+            },
+        ]
+        with stream_context("reflection", iteration=current_iter):
+            retry_output = await llm.agenerate(retry_messages, temperature=0.0, max_tokens=1500)
+        parsed = StructuredOutputParser.extract_json(retry_output)
+        if not isinstance(parsed, dict):
+            raise TypeError(f"Expected JSON object from reflection, got {type(parsed).__name__}")
+        return parsed
+
+
 async def reflection_node(state: ResearchState, llm: BaseAgentLLM) -> dict[str, Any]:
     """Execute the reflection and audit superstep.
 
@@ -121,11 +154,7 @@ async def reflection_node(state: ResearchState, llm: BaseAgentLLM) -> dict[str, 
         ]
 
         try:
-            with stream_context("reflection", iteration=current_iter):
-                raw_output = await llm.agenerate(messages, temperature=0.2, max_tokens=1000)
-            parsed = StructuredOutputParser.extract_json(raw_output)
-            if not isinstance(parsed, dict):
-                raise TypeError(f"Expected JSON object from reflection, got {type(parsed).__name__}")
+            parsed = await _generate_reflection_json(llm, messages, current_iter)
 
             if not bool(parsed.get("has_gaps", False)):
                 continue

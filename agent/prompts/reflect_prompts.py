@@ -25,7 +25,7 @@ Return strictly a valid JSON object matching this schema:
   ]
 }
 
-Keep every query in "follow_up_queries" strictly on-topic for the Research Topic and concise (3 to 6 keywords, never full sentences).
+Keep "unresolved_gaps" to at most 3 concise items (<= 20 words each) and "follow_up_queries" to at most 4 strictly on-topic queries (3 to 6 keywords, never full sentences).
 If all sections are thoroughly grounded, complete, and adequately cited, set "has_gaps" to false, "sections_to_revise" to [], "unresolved_gaps" to [], and "follow_up_queries" to [].
 DO NOT include any Markdown formatting or prose outside the JSON object.
 """

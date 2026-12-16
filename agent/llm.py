@@ -344,7 +344,7 @@ class AgentLLM(BaseAgentLLM):
                         response = await client.post(url, json=payload, headers=headers)
                         response.raise_for_status()
                         data = response.json()
-                        output_text = data.get("message", {}).get("content", "")
+                        output_text = data.get("message", {}).get("content") or ""
                         prompt_tokens = data.get("prompt_eval_count")
                         completion_tokens = data.get("eval_count")
                     else:
@@ -446,15 +446,22 @@ class AgentLLM(BaseAgentLLM):
                     # OpenAI-compatible (/v1/chat/completions)
                     url = _resolve_openai_chat_url(self.base_url)
 
+                    resolved_max_tokens = max_tokens
+                    is_gpt_oss = self.model.lower().startswith(("gpt-oss", "openai-gpt-oss"))
+                    if is_gpt_oss:
+                        resolved_max_tokens = max(max_tokens, 3000)
+
                     stream = self.token_callback is not None
                     payload = {
                         "model": self.model,
                         "messages": messages,
                         "temperature": temperature,
-                        "max_tokens": max_tokens,
+                        "max_tokens": resolved_max_tokens,
                         "stream": stream,
                         "stop": ["<|im_end|>", "<|endoftext|>"],
                     }
+                    if is_gpt_oss:
+                        payload["reasoning_effort"] = os.getenv("OPENAI_REASONING_EFFORT", "low")
                     if stream:
                         payload["stream_options"] = {"include_usage": True}
                     headers = {"Content-Type": "application/json"}
@@ -469,7 +476,7 @@ class AgentLLM(BaseAgentLLM):
                         prompt_tokens = usage.get("prompt_tokens")
                         completion_tokens = usage.get("completion_tokens")
                         total_tokens = usage.get("total_tokens")
-                        output_text = data["choices"][0]["message"]["content"]
+                        output_text = data["choices"][0]["message"].get("content") or ""
                     else:
                         accumulated = []
                         async with client.stream("POST", url, json=payload, headers=headers) as response:

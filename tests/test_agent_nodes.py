@@ -438,12 +438,13 @@ def test_synth_prompts_remove_example_chunk_id_and_use_xml_delimiters():
         uncovered_terms=["PagedAttention"],
     )
     assert "c8a1f29b" not in user_prompt
-    assert "<evidence_passages>" in user_prompt
-    assert "[Chunk abc123def456]:" in user_prompt
+    assert "### Evidence Passages" in user_prompt
+    assert "[Chunk c1]:" in user_prompt
     assert "Allowed Citation Tags" in user_prompt
-    assert "[^abc123def456]" in user_prompt
-    assert "<evidence_coverage_warning>" in user_prompt
+    assert "[^c1]" in user_prompt
+    assert "### Evidence Coverage Warning" in user_prompt
     assert "PagedAttention" in user_prompt
+    assert "[^information_gaps]" not in user_prompt
 
     rev_prompt = build_synth_revision_user_prompt(
         section_title="1. Benchmarks",
@@ -454,9 +455,10 @@ def test_synth_prompts_remove_example_chunk_id_and_use_xml_delimiters():
         uncovered_terms=["PagedAttention"],
     )
     assert "c8a1f29b" not in rev_prompt
-    assert "<current_draft>" in rev_prompt
-    assert "<evidence_passages>" in rev_prompt
-    assert "<evidence_coverage_warning>" in rev_prompt
+    assert "### Current Draft" in rev_prompt
+    assert "### Evidence Passages" in rev_prompt
+    assert "### Evidence Coverage Warning" in rev_prompt
+    assert "[^information_gaps]" not in rev_prompt
 
 
 def test_sanitize_synthesized_section_strips_leaked_prompt_blocks():
@@ -556,7 +558,7 @@ async def test_synthesis_loop_reranker_threshold_uncovered_terms_and_revision_pr
     # Only section 1 invoked the LLM; section 2 had 0 chunks >= 0.15 so LLM was skipped
     assert len(mock_llm.call_history) == 1
     user_prompt = mock_llm.call_history[0][1]["content"]
-    assert "<evidence_coverage_warning>" in user_prompt
+    assert "### Evidence Coverage Warning" in user_prompt
     assert "PagedAttention" in user_prompt
 
     # Section 1 had leaked prompt stripped and emitted section_sync
@@ -707,3 +709,62 @@ async def test_reflection_node_filters_off_topic_follow_up_queries():
 
     result = await reflection_node(state, llm=mock_llm)
     assert result["search_queries"] == ["BitNet b1.58 2B4T perplexity benchmarks"]
+
+
+@pytest.mark.asyncio
+async def test_synthesis_loop_remaps_short_aliases_and_preserves_unknown_tags():
+    chunk = DocumentChunk(
+        chunk_id="ec3e025dc7c46",
+        source_url="https://example.org/qlora",
+        page_title="QLoRA Paper",
+        heading_path="Memory",
+        raw_content="QLoRA uses 4-bit NormalFloat quantization.",
+        embedding_text="QLoRA uses 4-bit NormalFloat quantization.",
+        token_count=8,
+        chunk_index=0,
+    )
+    mock_retriever = MagicMock()
+    mock_retriever.retrieve.return_value = [ScoredChunk(chunk=chunk, rrf_score=0.9)]
+    mock_reranker = MagicMock()
+    mock_reranker.rerank.return_value = [ScoredChunk(chunk=chunk, rrf_score=0.9, reranker_score=0.9)]
+
+    mock_llm = MockAgentLLM(
+        default_response="QLoRA uses 4-bit NF4 [^c1] and something [^hallucinated]."
+    )
+    state = ResearchState(
+        research_topic="QLoRA",
+        outline=["1. Memory"],
+        evidence_chunks=[chunk.model_dump()],
+        max_iterations=2,
+    )
+    result = await synthesis_loop(state, llm=mock_llm, retriever=mock_retriever, reranker=mock_reranker)
+    prompt = mock_llm.call_history[0][1]["content"]
+    assert "[Chunk c1]:" in prompt
+    assert "ec3e025dc7c46" not in prompt
+    assert result["sections"]["1. Memory"] == "QLoRA uses 4-bit NF4 [^ec3e025dc7c46] and something [^hallucinated]."
+
+
+@pytest.mark.asyncio
+async def test_reflection_node_retries_once_on_truncated_json():
+    responses = iter([
+        '{"has_gaps": true, "sections_to_revise": ["1. Intro"',
+        '{"has_gaps": true, "sections_to_revise": ["1. Intro"], "unresolved_gaps": ["Missing metric"], "follow_up_queries": ["BitNet latency"]}',
+    ])
+    calls: list[dict] = []
+
+    def handler(messages):
+        calls.append({"messages": messages})
+        return next(responses)
+
+    mock_llm = MockAgentLLM(custom_handler=handler)
+    state = ResearchState(
+        research_topic="BitNet b1.58",
+        outline=["1. Intro"],
+        sections={"1. Intro": "Draft text."},
+        iteration_count=0,
+        max_iterations=2,
+    )
+    result = await reflection_node(state, llm=mock_llm)
+    assert len(calls) == 2
+    assert result["sections_to_revise"] == ["1. Intro"]
+    assert result["search_queries"] == ["BitNet latency"]

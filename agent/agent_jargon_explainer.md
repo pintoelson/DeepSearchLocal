@@ -252,7 +252,7 @@ By constraining the prompt in `synthesis_loop` to only the relevant section outl
 | Module Path | Implementation Status | Test Coverage |
 | :--- | :--- | :--- |
 | `agent/state.py` | **Implemented** | Channel reducers (`operator.add`, `merge_url_sets`, `merge_section_contexts`), `executed_queries`, validation (`tests/test_agent_state.py`). |
-| `agent/llm.py` | **Implemented** | `AgentLLM` (Ollama incl. `qwen3.5*` `think: false`, OpenAI-compatible, Anthropic), `MockAgentLLM`, `StreamingMockAgentLLM`, `StreamContext`, `emit_progress`, `StructuredOutputParser` (`tests/test_agent_llm.py`). |
+| `agent/llm.py` | **Implemented** | `AgentLLM` (Ollama incl. `qwen3.5*` `think: false`, OpenAI-compatible incl. `gpt-oss*` `reasoning_effort` & `max_tokens >= 3000`, Anthropic), `MockAgentLLM`, `StreamingMockAgentLLM`, `StreamContext`, `emit_progress`, `StructuredOutputParser` (`tests/test_agent_llm.py`). |
 | `agent/graph.py` | **Implemented** | `build_research_graph()` using `langgraph.graph.StateGraph` with conditional cyclic edge (`should_continue_research`). |
 | `agent/nodes/planner.py` | **Implemented** | Outline generator, initial query planning, and strict schema validation (`tests/test_agent_nodes.py`). |
 | `agent/nodes/search.py` | **Implemented** | In-process DuckDuckGo search, URL deduplication, SSRF-guarded scraping (`tests/test_agent_nodes.py`). |

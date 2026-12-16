@@ -216,3 +216,29 @@ async def test_agent_llm_emits_llm_span_with_token_counts_for_providers():
     assert (a0["llm.token_count.prompt"], a0["llm.token_count.completion"], a0["llm.token_count.total"]) == (40, 15, 55)
     assert (a1["llm.token_count.prompt"], a1["llm.token_count.completion"], a1["llm.token_count.total"]) == (25, 10, 35)
     assert (a2["llm.token_count.prompt"], a2["llm.token_count.completion"], a2["llm.token_count.total"]) == (30, 12, 42)
+
+
+@pytest.mark.asyncio
+async def test_agent_llm_openai_null_content_and_gpt_oss_reasoning_effort():
+    mock_response = MagicMock()
+    mock_response.raise_for_status = MagicMock()
+    mock_response.json.return_value = {
+        "choices": [{"message": {"role": "assistant", "content": None, "reasoning": "truncated"}}],
+        "usage": {"prompt_tokens": 10, "completion_tokens": 20, "total_tokens": 30},
+    }
+
+    mock_client = AsyncMock()
+    mock_client.post.return_value = mock_response
+    mock_client.__aenter__.return_value = mock_client
+    mock_client.__aexit__.return_value = False
+
+    with patch("agent.llm.httpx.AsyncClient", return_value=mock_client):
+        out = await AgentLLM(model="gpt-oss-120b", provider="openai", base_url="https://example.com/v1").agenerate(
+            [{"role": "user", "content": "hi"}],
+            max_tokens=1500,
+        )
+
+    assert out == ""
+    sent_payload = mock_client.post.call_args.kwargs["json"]
+    assert sent_payload["reasoning_effort"] == "low"
+    assert sent_payload["max_tokens"] == 3000
