@@ -1,0 +1,23 @@
+{
+  "study-docs-drift-tracker": {
+    "PostToolUse": [
+      {
+        "matcher": "edit_file|write_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./hooks/record_edit.py",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python3 ./hooks/on_stop.py",
+        "timeout": 10
+      }
+    ]
+  }
+}

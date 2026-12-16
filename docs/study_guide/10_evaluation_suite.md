@@ -22,8 +22,8 @@ Read by evaluation tier:
 1. [eval/__init__.py](../../eval/__init__.py#L1-L1) & Datasets: [eval/test_dataset_tasks.jsonl](../../eval/test_dataset_tasks.jsonl#L1-L10), [eval/retrieval_benchmark_dataset.json](../../eval/retrieval_benchmark_dataset.json#L1-L60), [eval/test_dataset.json](../../eval/test_dataset.json#L1-L252)
 2. **Tier 1 & Single-Turn Tasks:** [eval/model_runner.py](../../eval/model_runner.py#L1-L285), [eval/metrics.py](../../eval/metrics.py#L1-L346), [eval/llm_judge.py](../../eval/llm_judge.py#L1-L373), [eval/chat.py](../../eval/chat.py#L1-L162)
 3. **Retrieval Ablation:** [eval/retrieval_metrics.py](../../eval/retrieval_metrics.py#L1-L143), [eval/run_retrieval_benchmark.py](../../eval/run_retrieval_benchmark.py#L1-L331)
-4. **End-to-End Agent + Ragas:** [eval/agent_harness.py](../../eval/agent_harness.py#L1-L439), [eval/ragas_adapters.py](../../eval/ragas_adapters.py#L1-L212), [eval/ragas_evaluator.py](../../eval/ragas_evaluator.py#L1-L530)
-5. **Unified CLI Runner:** [eval/run_benchmark.py](../../eval/run_benchmark.py#L1-L1042)
+4. **End-to-End Agent + Ragas:** [eval/agent_harness.py](../../eval/agent_harness.py#L1-L439), [eval/ragas_adapters.py](../../eval/ragas_adapters.py#L1-L212), [eval/ragas_evaluator.py](../../eval/ragas_evaluator.py#L1-L552)
+5. **Unified CLI Runner:** [eval/run_benchmark.py](../../eval/run_benchmark.py#L1-L1111)
 
 ---
 
@@ -96,25 +96,25 @@ flowchart TD
   - `build_ragas_llm` (`L133-L174`): Wraps `AsyncOpenAI` inside `ragas.llms.llm_factory(..., adapter="instructor")`. Caps OpenRouter `max_tokens` at `2048` (`L149-L150`) and sets `reasoning_effort = "none"` for Gemini `2.5` models (`L164-L165`) so reasoning tokens don't starve Ragas JSON generation!
   - `FastEmbedRagasEmbeddings` (`L177-L212`): Adapts `CPUEmbeddingPipeline` to Ragas `BaseRagasEmbedding`, running async calls via `asyncio.to_thread(...)` (`L200`, `L212`) with zero GPU VRAM cost.
 
-- **[eval/ragas_evaluator.py](../../eval/ragas_evaluator.py) (530L):** (`RagasEvaluator` at `L154-L530`)
-  - `_safe_float` (`L40-L50`), `_mean_defined` (`L53-L57`), & `_compute_composite_score` (`L60-L79`): Weighted score (`0.35` Faithfulness + `0.25` Answer Relevancy + `0.15` Context Precision + `0.10` Citation Precision + `0.15` Citation Diversity), renormalizing dynamically over non-`None` metrics.
+- **[eval/ragas_evaluator.py](../../eval/ragas_evaluator.py) (552L):** (`RagasEvaluator` at `L161-L552`)
+  - `_safe_float` (`L40-L50`), `_mean_defined` (`L53-L57`), & `_compute_composite_score` (`L60-L87`): Weighted score (`0.30` Faithfulness + `0.25` Answer Relevancy + `0.15` Context Precision + `0.10` Citation Precision + `0.10` Citation Diversity + `0.10` Unmatched Citations cleanliness `1 / (1 + unmatched_citations)`), renormalizing dynamically over non-`None` metrics.
   - `_compute_deterministic_metrics` (`L82-L134`): Evaluates draft `[^chunk_id]` tags via `evaluate_grounded_synthesis`. When `citation_map` is supplied (compiled report), scores `[N]` markers **plus any leftover `[^tag]` orphan markers** (`total_refs = len(compiled_nums) + remaining_draft_tags`, `unmatched_citations = len(invalid_nums) + remaining_draft_tags` at `L104-L113`) so untouched hallucinated tags penalize `citation_precision`!
   - `apreflight_judge` (`L213-L235`) & `_score_metric_safe` (`L266-L325`): Preflight pings `_JudgePing(ok: bool)` before running full benchmarks. On HTTP 429s, sleeps `(15s, 30s, 60s, 120s)`; on timeouts, retries twice after `5s`; on auth/quota errors (`401/402/403/404/credits`), rotates fallback **only when `allow_fallback=True`** (otherwise fails loudly so silent judge failures never masquerade as missing data).
   - `_truncate_contexts` (`L137-L151`) & `aevaluate_section_samples` (`L326-L405`): Truncate per-section contexts to `max_chunks=12` (`max_chars=1800`) and evaluate `Faithfulness`, `AnswerRelevancy(strictness=2)`, and `ContextPrecisionWithoutReference`.
-  - `evaluate` (`L502-L530`): Sync wrapper spawning a single-worker `ThreadPoolExecutor` if already inside an active event loop (`L524-L529`).
+  - `evaluate` (`L510-L538`): Sync wrapper spawning a single-worker `ThreadPoolExecutor` if already inside an active event loop (`L532-L537`).
 
 ---
 
-### 4.5 [eval/run_benchmark.py](../../eval/run_benchmark.py) (1,042 lines)
+### 4.5 [eval/run_benchmark.py](../../eval/run_benchmark.py) (1,111 lines)
 
-Unified CLI entrypoint driving both single-turn `--mode tasks` (`L52-L384`) and end-to-end `--mode agent` (`L392-L959`).
+Unified CLI entrypoint driving both single-turn `--mode tasks` (`L52-L384`) and end-to-end `--mode agent` (`L392-L1021`).
 
 - **`--mode tasks` (`L52-L384`):** `load_benchmark_dataset` (`L52-L83`) expands task items, `run_benchmarks` (`L111-L259`) connects to Ollama/Mock/HuggingFace (reusing `shared_model` + `disable_adapter()` at `L153-L167`), scores each sample via `evaluate_task_response` (`L86-L108`) + `FallbackJudge`, summarizes via `aggregate_metrics` (`L262-L327`), `print_terminal_summary` (`L330-L354`), and `generate_markdown_report` (`L357-L384`), writing `benchmark_results_*.json`, `benchmark_report_*.md`, and `latest.*`.
-- **`--mode agent` (`L392-L958`):**
-  - `load_agent_dataset` (`L392-L403`) loads the 25-topic suite and `main` (`L961-L1038`) dispatches `run_agent_benchmarks` / `_run_agent_benchmark_async` (`L790-L958`), calling `apreflight_judge()` before invoking the agent (`L809-L811`).
-  - `_load_agent_checkpoint` (`L720-L736`) reads JSONL records persisted per `(target.label, topic_id)` so interrupted multi-hour runs resume cleanly via `--resume-from`.
-  - `_parse_checkpoint_iters` (`L872-L877`) & `_evaluate_iteration_checkpoints` (`L739-L787`): Score snapshots captured at `--checkpoint-iters` (e.g. `0,1,3,5`), carrying forward earlier metrics (`carried_forward: True`, footnoted with `*` in Markdown) if a topic converged and exited early!
-  - `aggregate_agent_results` (`L422-L509`), `_avg_metric` (`L406-L419`), `_fmt` (`L512-L513`), `_has_reference_metrics` (`L516-L525`), `print_agent_summary` (`L528-L557`), `_render_scorecard_table_rows` (`L560-L607`), `_extract_iter_metric_value` (`L610-L614`), and `generate_agent_markdown_report` (`L617-L717`): Aggregate metrics across targets/iterations and render the compact progression delta and full scorecard tables.
+- **`--mode agent` (`L392-L1021`):**
+  - `load_agent_dataset` (`L392-L403`) loads the 25-topic suite and `main` (`L1024-L1101`) dispatches `run_agent_benchmarks` / `_run_agent_benchmark_async` (`L853-L1021`), calling `apreflight_judge()` before invoking the agent (`L872-L874`).
+  - `_load_agent_checkpoint` (`L783-L799`) reads JSONL records persisted per `(target.label, topic_id)` so interrupted multi-hour runs resume cleanly via `--resume-from`.
+  - `_parse_checkpoint_iters` (`L935-L940`) & `_evaluate_iteration_checkpoints` (`L802-L850`): Score snapshots captured at `--checkpoint-iters` (e.g. `0,1,3,5`), carrying forward earlier metrics (`carried_forward: True`, footnoted with `*` in Markdown) if a topic converged and exited early!
+  - `aggregate_agent_results` (`L422-L509`), `_avg_metric` (`L406-L419`), `_fmt` (`L512-L513`), `_has_reference_metrics` (`L516-L525`), `_compute_column_best_values` (`L564-L586`), `print_agent_summary` (`L595-L634`), `_render_scorecard_table_rows` (`L637-L670`), `_extract_iter_metric_value` (`L673-L677`), and `generate_agent_markdown_report` (`L680-L780`): Aggregate metrics across targets/iterations, render compact progression delta and full scorecard tables, and highlight column winners (`max` for quality/citation metrics, `min` for `Unmatched Citations` and `Avg Time (s)`) via Rich `[bold green]` in terminal and `**...** ★` in Markdown.
 
 ---
 

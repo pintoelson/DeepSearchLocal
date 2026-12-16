@@ -32,7 +32,7 @@ Read these files in sequence to lock down the project boundaries before reading 
 flowchart LR
     ENV[".env / Process Env"] --> PY["Python Packages<br/>(pyproject.toml: 7 packages)"]
     ENV --> WEB["web/ Next.js<br/>(NEXT_PUBLIC_API_URL)"]
-    COMPOSE["docker-compose.yml<br/>qdrant/qdrant:v1.12.1"] --> QDRANT["Qdrant Container<br/>HTTP :6333 | gRPC :6334"]
+    COMPOSE["docker-compose.yml<br/>qdrant/qdrant:v1.17.0"] --> QDRANT["Qdrant Container<br/>HTTP :6333 | gRPC :6334"]
     QDRANT -. "Persists to" .-> VOL["./data/qdrant_storage"]
     MODEL["Modelfile<br/>(num_ctx=4096, temp=0.2)"] --> OLLAMA["Ollama Runtime<br/>:11434"]
 ```
@@ -47,7 +47,7 @@ Defines the `deepsearch-local` package metadata, `uv` dependency groups, Hatchli
 
 - **Core Runtime Dependencies** ([pyproject.toml](../../pyproject.toml#L1-L32))
   - Requires `python >= 3.11` (`L6`).
-  - Bundles the live execution stack cleanly into default `dependencies`: web API (`fastapi`, `uvicorn[standard]`, `sse-starlette`), agent orchestration (`langgraph`, `pydantic`, `pydantic-settings`), network/scraping (`httpx`, `mcp`, `ddgs`, `trafilatura`, `beautifulsoup4`), CPU-offloaded RAG (`qdrant-client`, `rank-bm25`, `sentence-transformers`, `fastembed`), and LLMOps (`arize-phoenix`, `openinference-instrumentation-langchain`, `openai`, `python-dotenv`).
+  - Bundles the live execution stack cleanly into default `dependencies`: web API (`fastapi`, `uvicorn[standard]`, `sse-starlette`), agent orchestration (`langgraph`, `pydantic`, `pydantic-settings`), network/scraping (`httpx`, `mcp`, `ddgs`, `trafilatura`, `beautifulsoup4`), CPU-offloaded RAG (`qdrant-client>=1.17.0`, `rank-bm25`, `sentence-transformers`, `fastembed`), and LLMOps (`arize-phoenix`, `openinference-instrumentation-langchain`, `openai`, `python-dotenv`).
   - **Design Rationale ("Why"):** Keeping `fastembed` and `sentence-transformers` in core dependencies while isolating `torch`/`bitsandbytes`/`peft`/`trl` inside `[dependency-groups]` avoids forcing heavy CUDA training libraries onto lightweight inference or CI environments. Wait—note `sentence-transformers` pulls PyTorch at runtime if not CPU-pinned, while `fastembed` runs lightweight ONNX Runtime on CPU.
 
 - **Optional Dependency Groups (`uv sync --group ...`)** ([pyproject.toml](../../pyproject.toml#L33-L55))
@@ -68,7 +68,7 @@ Defines the `deepsearch-local` package metadata, `uv` dependency groups, Hatchli
 Spins up the local Qdrant vector database container used for per-session dynamic RAG collections.
 
 - **Qdrant Service Configuration** ([docker-compose.yml](../../docker-compose.yml#L1-L17))
-  - Pins `image: qdrant/qdrant:v1.12.1` (`L6`) with `container_name: deepsearch-qdrant` (`L7`) and `restart: unless-stopped` (`L8`).
+  - Pins `image: qdrant/qdrant:v1.17.0` (`L6`) with `container_name: deepsearch-qdrant` (`L7`) and `restart: unless-stopped` (`L8`).
   - Exposes both HTTP REST (`6333:6333`, `L10`) and gRPC (`6334:6334`, `L11`), matching `QDRANT__SERVICE__GRPC_PORT=6334` (`L15`).
   - Mounts `./data/qdrant_storage:/qdrant/storage` (`L13`) so persistent collections survive container restarts.
   - **Design Rationale ("Why"):** Even though DeepSearch-Local creates *ephemeral* per-session collections and deletes them in `compiler_node` (unless `retain_collection=True`), running Qdrant via Docker rather than pure `:memory:` Qdrant lets external evaluation scripts, `ServiceManager`, and multiple worker processes inspect collections via standard HTTP/gRPC ports.

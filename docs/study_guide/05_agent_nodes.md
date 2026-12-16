@@ -21,8 +21,8 @@ Read the nodes in exact execution order:
 2. [agent/nodes/planner.py](../../agent/nodes/planner.py#L1-L54) — Outline + initial queries
 3. [agent/nodes/search.py](../../agent/nodes/search.py#L1-L218) — Query FIFO selection, round-robin ranking, scraping & relevance gate
 4. [agent/nodes/ingest.py](../../agent/nodes/ingest.py#L1-L72) — Chunking + Qdrant indexing + `raw_documents` clearing
-5. [agent/nodes/synth.py](../../agent/nodes/synth.py#L1-L403) — Per-section RAG, rerank gating, leak sanitization, revision preservation
-6. [agent/nodes/reflect.py](../../agent/nodes/reflect.py#L1-L170) — Batched gap audit, off-topic query filtering, iteration guardrail
+5. [agent/nodes/synth.py](../../agent/nodes/synth.py#L1-L419) — Per-section RAG, `c1..cN` alias mapping, rerank gating, leak sanitization, revision preservation
+6. [agent/nodes/reflect.py](../../agent/nodes/reflect.py#L1-L199) — Batched gap audit, JSON retry, off-topic query filtering, iteration guardrail
 7. [agent/nodes/compile.py](../../agent/nodes/compile.py#L1-L222) — Two-pass citations, URL dedup, inline LaTeX spacing, Qdrant teardown
 
 ---
@@ -88,40 +88,41 @@ Chunks freshly scraped pages and indexes them into Qdrant on CPU.
 
 ---
 
-### 4.4 [agent/nodes/synth.py](../../agent/nodes/synth.py) (403 lines)
+### 4.4 [agent/nodes/synth.py](../../agent/nodes/synth.py) (419 lines)
 
-Drafts or revises each outline section sequentially using Top-4 reranked chunks and prompt-leak defenses.
+Drafts or revises each outline section sequentially using Top-4 reranked chunks, short `c1..cN` chunk aliases, and prompt-leak defenses.
 
-- **Prompt-Leak Sanitization** ([synth.py](../../agent/nodes/synth.py#L44-L82))
-  - Five compiled regex patterns (`_LEAKED_XML_BLOCK_PATTERN`, `_WRAPPER_TAG_PATTERN`, `_LEAKED_PROMPT_SECTION_PATTERN`, `_LEAKED_HEADER_LINE_PATTERN`, `_LEAKED_CHUNK_BLOCK_PATTERN`) strip any XML wrappers (`<evidence_passages>`, etc.), raw `[Chunk ...]` echoes, or prompt headings emitted by a 3B SLM, then remove trailing `---` separators and excess newlines (`L69-L82`).
+- **Prompt-Leak Sanitization** ([synth.py](../../agent/nodes/synth.py#L44-L85))
+  - Five compiled regex patterns (`_LEAKED_XML_BLOCK_PATTERN`, `_WRAPPER_TAG_PATTERN`, `_LEAKED_PROMPT_SECTION_PATTERN`, `_LEAKED_HEADER_LINE_PATTERN`, `_LEAKED_CHUNK_BLOCK_PATTERN`) strip any Markdown prompt headings (`### Evidence Passages`, `### Current Draft`, etc.), legacy XML wrappers, or raw `[Chunk ...]` echoes emitted by a 3B SLM, then remove trailing `---` separators and excess newlines (`L72-L85`), while leaving `[^...]` citation tags untouched so evaluation exposes hallucinations.
 
-- **Uncovered Term Detection & Insufficient Evidence Fallback** ([synth.py](../../agent/nodes/synth.py#L85-L141))
-  - `_find_uncovered_section_terms` (`L85-L131`): Extracts distinctive non-numeric terms from `topic + section_title` (excluding `_GENERIC_COVERAGE_TERMS` at `L27-L42`), checks which ones never appear in retrieved chunks, and caps warnings at `max_terms = 6`.
-  - `_build_insufficient_evidence_note` (`L134-L141`): Deterministic placeholder text returned when no chunks clear `min_rerank_score`.
+- **Uncovered Term Detection & Insufficient Evidence Fallback** ([synth.py](../../agent/nodes/synth.py#L88-L144))
+  - `_find_uncovered_section_terms` (`L88-L134`): Extracts distinctive non-numeric terms from `topic + section_title` (excluding `_GENERIC_COVERAGE_TERMS` at `L27-L42`), checks which ones never appear in retrieved chunks, and caps warnings at `max_terms = 6`.
+  - `_build_insufficient_evidence_note` (`L137-L144`): Deterministic placeholder text returned when no chunks clear `min_rerank_score`.
 
-- **`synthesis_loop(...)`** ([synth.py](../../agent/nodes/synth.py#L144-L403))
-  - **Target Section Selection (`L168-L181`):** On `iteration_count > 0` with `sections_to_revise`, matches outline titles by case-insensitive substring (`rev.lower() in s.lower() or s.lower() in rev.lower()`) so minor SLM title formatting differences still hit the right section! Otherwise processes all `state.outline` sections.
-  - **Two-Stage Retrieval + Relevance Gate (`L210-L248`):**
+- **`synthesis_loop(...)`** ([synth.py](../../agent/nodes/synth.py#L147-L419))
+  - **Target Section Selection (`L171-L184`):** On `iteration_count > 0` with `sections_to_revise`, matches outline titles by case-insensitive substring (`rev.lower() in s.lower() or s.lower() in rev.lower()`) so minor SLM title formatting differences still hit the right section! Otherwise processes all `state.outline` sections.
+  - **Two-Stage Retrieval + Relevance Gate (`L213-L251`):**
     1. `retriever.retrieve(top_k=15)` inside `rag_retrieval_span`.
-    2. `reranker.rerank(top_n=4)` inside `rerank_span`, dropping chunks where `reranker_score < min_rerank_score` (`0.15`, `L230-L234`). If reranking raises, falls back to un-reranked `candidates[:top_reranked]` (`L244-L246`).
-  - **Zero-Evidence Short-Circuit (`L250-L280`):** Skips calling the LLM entirely if `evidence_chunk_dicts` is empty—preserving sanitized `state.sections[section_title]` during revision (`L251-L260`) or generating `_build_insufficient_evidence_note` on initial pass (`L267-L269`), then emitting a `section_sync` progress event (`L272-L279`).
-  - **Live Evidence Preview (`L285-L302`):** Emits up to 4 chunk previews (`chunk_id`, `title`, `url`, 200-char `snippet`) via `emit_progress({"phase": "evidence", ...})` so the UI can populate citation cards before synthesis finishes.
-  - **LLM Call & Post-Sanitization Sync (`L317-L387`):** Uses `SYNTH_REVISION_SYSTEM_PROMPT` when `section_title in state.sections` (`L194`, `L317`) and `SYNTH_SYSTEM_PROMPT` otherwise. Wraps `llm.agenerate` in `stream_context("synthesis", section=section_title, iteration=state.iteration_count, is_revision=is_revision)` (`L349-L355`). If `sanitize_synthesized_section` alters the streamed output (`clean_draft != raw_trimmed` at `L371`), emits `{"phase": "section_sync", "content": clean_draft, ...}` (`L378-L385`) so the frontend overwrites any leaked tokens already streamed!
-  - **Return Contract (`L389-L403`):** Deduplicates `all_used_chunks` against `state.evidence_chunks`, merges `section_contexts` via `merge_section_contexts`, and clears `sections_to_revise: []`.
+    2. `reranker.rerank(top_n=4)` inside `rerank_span`, dropping chunks where `reranker_score < min_rerank_score` (`0.15`, `L233-L237`). If reranking raises, falls back to un-reranked `candidates[:top_reranked]` (`L247-L249`).
+  - **Zero-Evidence Short-Circuit (`L253-L283`):** Skips calling the LLM entirely if `evidence_chunk_dicts` is empty—preserving sanitized `state.sections[section_title]` during revision (`L254-L263`) or generating `_build_insufficient_evidence_note` on initial pass (`L270-L272`), then emitting a `section_sync` progress event (`L275-L282`).
+  - **Live Evidence Preview (`L288-L305`):** Emits up to 4 chunk previews (`chunk_id`, `title`, `url`, 200-char `snippet`) via `emit_progress({"phase": "evidence", ...})` so the UI can populate citation cards before synthesis finishes.
+  - **Short `c1..cN` Alias Mapping & Post-Sanitization Sync (`L320-L403`):** Calls `build_chunk_alias_map` (from `agent/prompts/synth_prompts.py`) to present short `[Chunk c1]:` / `[^c1]` aliases in Markdown-framed prompts instead of 12-char hex hashes (and remaps `current_draft` tags during revision), then calls `rewrite_chunk_aliases_in_text(clean_draft, alias_to_cid)` (`L380`) to restore canonical `[^<chunk_id>]` markers while preserving unknown tags verbatim. Uses `SYNTH_REVISION_SYSTEM_PROMPT` when `section_title in state.sections` (`L197`, `L326`) and `SYNTH_SYSTEM_PROMPT` otherwise. If `sanitize_synthesized_section` alters the streamed output (`L387`), emits `{"phase": "section_sync", "content": clean_draft, ...}` (`L394-L401`) so the frontend overwrites any leaked tokens already streamed!
+  - **Return Contract (`L405-L419`):** Deduplicates `all_used_chunks` against `state.evidence_chunks`, merges `section_contexts` via `merge_section_contexts`, and clears `sections_to_revise: []`.
 
 ---
 
-### 4.5 [agent/nodes/reflect.py](../../agent/nodes/reflect.py) (170 lines)
+### 4.5 [agent/nodes/reflect.py](../../agent/nodes/reflect.py) (199 lines)
 
 Audits drafted sections for evidence gaps and emits on-topic follow-up queries.
 
-- **On-Topic Filter & Dedupe Helpers** ([reflect.py](../../agent/nodes/reflect.py#L21-L50))
+- **On-Topic Filter, Dedupe & JSON Retry Helpers** ([reflect.py](../../agent/nodes/reflect.py#L21-L83))
   - `_filter_on_topic_queries` (`L21-L41`): When the topic has `>= 3` distinctive terms, drops follow-up queries that have `>= 2` distinctive terms with zero overlap against `research_topic + outline` (`L37-L39`), stopping hallucinated topic drift in 3B reflection models.
   - `_append_unique_strings` (`L44-L50`): Appends items while deduplicating case-insensitively and preserving order.
-- **`reflection_node(state, llm)`** ([reflect.py](../../agent/nodes/reflect.py#L53-L170))
-  - **Max-Iteration Guardrail (`L72-L83`):** When `current_iter >= state.max_iterations`, skips the LLM call completely, returns `sections_to_revise: []`, preserves `unresolved_gaps`, and returns `search_queries: []`.
-  - **Context-Aware Batching (`L85-L144`):** Calls `await llm.get_context_length()`, computes `max_batch_chars`, partitions `state.sections` via `partition_sections_for_reflection`, and runs `REFLECT_SYSTEM_PROMPT` per batch. Individual batch JSON parse failures log warnings and continue rather than aborting (`L138-L144`).
-  - **Conditional Query Emission (`L165-L170`):** Increments `iteration_count` to `next_iter` and only appends `follow_up_queries` if `sections_to_revise` is non-empty (`L169`).
+  - `_generate_reflection_json` (`L53-L83`): Invokes `llm.agenerate(..., temperature=0.2, max_tokens=1500)` and retries once at `temperature=0.0, max_tokens=1500` with a compact-JSON reminder if `StructuredOutputParser.extract_json` fails.
+- **`reflection_node(state, llm)`** ([reflect.py](../../agent/nodes/reflect.py#L86-L199))
+  - **Max-Iteration Guardrail (`L105-L116`):** When `current_iter >= state.max_iterations`, skips the LLM call completely, returns `sections_to_revise: []`, preserves `unresolved_gaps`, and returns `search_queries: []`.
+  - **Context-Aware Batching (`L118-L173`):** Calls `await llm.get_context_length()`, computes `max_batch_chars`, partitions `state.sections` via `partition_sections_for_reflection`, and runs `REFLECT_SYSTEM_PROMPT` (bounded to max 3 `unresolved_gaps` and 4 `follow_up_queries`) per batch via `_generate_reflection_json`. Individual batch JSON parse failures after retry log warnings and continue rather than aborting (`L167-L173`).
+  - **Conditional Query Emission (`L194-L199`):** Increments `iteration_count` to `next_iter` and only appends `follow_up_queries` if `sections_to_revise` is non-empty (`L198`).
 
 ---
 

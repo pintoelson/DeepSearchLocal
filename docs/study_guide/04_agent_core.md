@@ -18,7 +18,7 @@
 1. [agent/__init__.py](../../agent/__init__.py#L1-L14) — Package exports
 2. [agent/state.py](../../agent/state.py#L1-L59) — `ResearchState` & channel reducers (`merge_url_sets`, `merge_section_contexts`)
 3. [agent/graph.py](../../agent/graph.py#L1-L163) — `build_research_graph()` node wiring & `should_continue_research`
-4. [agent/llm.py](../../agent/llm.py#L1-L566) — `contextvars` streaming hooks, `StructuredOutputParser`, `AgentLLM`, and test mocks
+4. [agent/llm.py](../../agent/llm.py#L1-L573) — `contextvars` streaming hooks, `StructuredOutputParser`, `AgentLLM`, and test mocks
 5. [agent/prompts/__init__.py](../../agent/prompts/__init__.py#L1-L30) — Prompt exports
 6. [agent/prompts/planner_prompts.py](../../agent/prompts/planner_prompts.py#L1-L37) — Topic decomposition prompt
 7. [agent/prompts/synth_prompts.py](../../agent/prompts/synth_prompts.py#L1-L150) — Grounded synthesis, coverage warnings, allowed tag whitelisting
@@ -75,7 +75,7 @@ Constructs and compiles the LangGraph cyclic `StateGraph`.
 
 ---
 
-### 4.3 [agent/llm.py](../../agent/llm.py) (566 lines)
+### 4.3 [agent/llm.py](../../agent/llm.py) (573 lines)
 
 Provides async context propagation for SSE streaming, resilient JSON extraction, multi-provider HTTP transport, and mock implementations.
 
@@ -94,17 +94,17 @@ Provides async context propagation for SSE streaming, resilient JSON extraction,
     2. Regex extraction inside `` ```json ... ``` `` or `` ``` ... ``` `` fences (`L143-L149`); if fence body still fails `json.loads`, assigns `text = candidate` and falls through to stage 3.
     3. Outermost `{...}` or `[...]` slice (`L152-L179`)—choosing whichever delimiter opens earlier—plus trailing-comma cleanup via `re.sub(r",\s*([}\]])", r"\1", candidate)` (`L163`, `L175`).
 
-- **`BaseAgentLLM` & `AgentLLM`** ([llm.py](../../agent/llm.py#L184-L514))
+- **`BaseAgentLLM` & `AgentLLM`** ([llm.py](../../agent/llm.py#L184-L521))
   - `BaseAgentLLM.generate` (`L200-L211`): Synchronous convenience wrapper using `asyncio.run(...)` (only safe outside an active asyncio event loop).
   - `AgentLLM.__init__` (`L220-L250`): Resolves timeouts (`OLLAMA_TIMEOUT` env default `120.0`s for `ollama`, `60.0`s otherwise) and default base URLs (`11434` for Ollama, `api.anthropic.com` for Anthropic, `api.openai.com/v1` otherwise).
   - **Context Probing & Class Cache (`L217-L295`):** `get_context_length()` queries Ollama `POST /api/show` (5s max timeout), preferring explicit `num_ctx <N>` in `parameters` (`L255-L261`) before falling back to `model_info["*.context_length"]` (`L263-L267`), and caches results in class-level `_context_length_cache[(base_url, model)]` (`L218`).
-  - **Provider Dispatch Inside `agenerate` (`L296-L514`):**
-    - Wraps the entire call in `with llm_span(...) as span:` and calls `record_llm_result(...)` at `L507-L513` so Arize Phoenix gets prompt/completion/total token metrics across all providers.
-    - **Ollama (`L320-L374`):** Reads cached `num_ctx`; if `cached_ctx > 4096`, passes `options.num_ctx = min(cached_ctx, 32768)` (`L333-L335`). For `qwen3.5*` models, injects `"think": False` unless `OLLAMA_DISABLE_THINKING` is false (`L336-L340`), preventing hidden reasoning tokens from corrupting JSON or exhausting `num_predict`. Parses NDJSON lines when streaming.
+  - **Provider Dispatch Inside `agenerate` (`L296-L521`):**
+    - Wraps the entire call in `with llm_span(...) as span:` and calls `record_llm_result(...)` at `L514-L520` so Arize Phoenix gets prompt/completion/total token metrics across all providers.
+    - **Ollama (`L320-L374`):** Reads cached `num_ctx`; if `cached_ctx > 4096`, passes `options.num_ctx = min(cached_ctx, 32768)` (`L333-L335`). For `qwen3.5*` models, injects `"think": False` unless `OLLAMA_DISABLE_THINKING` is false (`L336-L340`), preventing hidden reasoning tokens from corrupting JSON or exhausting `num_predict`. Uses `...get("content") or ""` (`L347`) to guard against `null` content, and parses NDJSON lines when streaming.
     - **Anthropic (`L375-L443`):** Extracts `role == "system"` messages into top-level `"system"` string (`L378-L392`), attaches `anthropic-version: 2023-06-01` and `x-api-key`, and handles SSE `message_start`, `message_delta`, and `content_block_delta` (`text_delta`) events.
-    - **OpenAI-compatible (`L445-L505`):** Covers OpenAI, OpenRouter, vLLM, Gemini OpenAI endpoint, and RWTH-GPT; sets `stream_options: {"include_usage": True}` when streaming (`L458-L459`) and parses `data: ...` lines until `[DONE]`.
+    - **OpenAI-compatible (`L445-L512`):** Covers OpenAI, OpenRouter, vLLM, Gemini OpenAI endpoint, and RWTH-GPT; for `gpt-oss*` / `openai-gpt-oss*` reasoning models (`L449-L464`), raises `max_tokens` to at least `3000` and sets `reasoning_effort` (`OPENAI_REASONING_EFFORT`, default `"low"`) so reasoning tokens do not starve final output (`content or ""` at `L479`). Sets `stream_options: {"include_usage": True}` when streaming (`L465-L466`) and parses `data: ...` lines until `[DONE]`.
 
-- **Test Doubles (`MockAgentLLM`, `StreamingMockAgentLLM`)** ([llm.py](../../agent/llm.py#L517-L566))
+- **Test Doubles (`MockAgentLLM`, `StreamingMockAgentLLM`)** ([llm.py](../../agent/llm.py#L524-L573))
   - Record `call_history` and support dynamic `custom_handler(messages)`. `StreamingMockAgentLLM` splits the response by `" "` and emits word chunks through `token_callback`.
 
 ---

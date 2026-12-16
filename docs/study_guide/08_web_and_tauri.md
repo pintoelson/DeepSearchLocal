@@ -28,7 +28,7 @@ Read from build configs and shared types -> streaming & Markdown libs -> Workben
 4. [web/lib/sse-client.ts](../../web/lib/sse-client.ts#L1-L257) — Fetch `ReadableStream` SSE parser + `rAF` batcher
 5. [web/lib/report-sections.ts](../../web/lib/report-sections.ts#L1-L183) — Section draft state machine & live `chunk_preview` numbering
 6. [web/lib/remark-citations.ts](../../web/lib/remark-citations.ts#L1-L84) & [web/lib/markdown-utils.ts](../../web/lib/markdown-utils.ts#L1-L37) — MDAST citation & KaTeX helpers
-7. [web/app/layout.tsx](../../web/app/layout.tsx#L1-L22), [web/app/globals.css](../../web/app/globals.css#L1-L292), [web/app/page.tsx](../../web/app/page.tsx#L1-L653) — Master workbench state
+7. [web/app/layout.tsx](../../web/app/layout.tsx#L1-L22), [web/app/globals.css](../../web/app/globals.css#L1-L292), [web/app/page.tsx](../../web/app/page.tsx#L1-L708) — Master workbench state & Customer/Developer Mode orchestration
 8. Workbench UI components (`web/components/workbench/`): `TopBar.tsx`, `LeftSidebar.tsx`, `ComposerBar.tsx`, `ReportCanvas.tsx`, `CitationPopover.tsx`, `AgentInspector.tsx`, `ProviderModal.tsx`, `StatusBar.tsx`
 9. Tauri v2 shell (`src-tauri/`): `Cargo.toml`, `tauri.conf.json`, `tauri.dev.conf.json`, `capabilities/default.json`, `build.rs`, `src/main.rs`, `src/lib.rs`
 
@@ -99,37 +99,38 @@ flowchart TD
 
 ---
 
-### 4.3 Master Coordinator: [web/app/page.tsx](../../web/app/page.tsx) (653 lines)
+### 4.3 Master Coordinator: [web/app/page.tsx](../../web/app/page.tsx) (708 lines)
 
-Coordinates adaptive health polling, local provider config persistence, session replay, and live SSE streaming.
+Coordinates adaptive health polling, Customer vs. Developer Mode (`devMode`), local provider config persistence, session replay, and live SSE streaming.
 
-- **Adaptive Health Polling & Auto-Refresh** ([page.tsx](../../web/app/page.tsx#L147-L216))
-  - Initial mount probes `/health`, then triggers `refreshModels()` and `refreshSessions()` (`L167-L170`).
-  - Interval polls every `1500 ms` while `!health || anyServiceStarting`, throttling down to `15000 ms` once dependencies settle (`L191`). Whenever Ollama transitions to `"online"`, `refreshModels()` reloads installed Ollama tags (`L159-L163`, `L200-L205`).
-- **Keyboard Shortcuts, Constants & Local Storage** ([page.tsx](../../web/app/page.tsx#L1-L262))
-  - Defines `INITIAL_STEPS` and `PROVIDER_STORAGE_KEY = "deepsearch.provider_config.v1"` plus `sanitizeFilename` for `.md` downloads.
-  - `Ctrl/Cmd+B` toggles `LeftSidebar`, `Ctrl/Cmd+J` toggles `AgentInspector`, `Ctrl/Cmd+K` focuses `ComposerBar`.
-  - `handleSaveProviderConfig` (`L248-L262`) persists config under `PROVIDER_STORAGE_KEY` and strips `apiKey` unless `rememberKeyLocally` is checked (`L256`).
-- **Research Lifecycle (`handleRunResearch`, `updateStepFromStatus`)** ([page.tsx](../../web/app/page.tsx#L345-L482))
-  - Creates a fresh `AbortController` (`L373-L375`), resets refs/state (`resetWorkbenchForRun` at `L264-L284`), and starts a 200ms elapsed timer (`L219-L227`).
-  - `updateStepFromStatus` (`L345-L367`): Marks active/completed steps and—when `"search_scrape"` restarts during a reflection cycle—resets downstream steps (`ingestion`..`compiler`) back to `"pending"` (`L361-L363`).
-  - `onDone` (`L438-L452`): Swaps in authoritative `evt.final_report`, clears temporary `chunkPreviewMap({})`, marks all 6 steps `"completed"`, and calls `refreshSessions()`.
-  - `handleSelectSession` (`L294-L328`): Hydrates saved dossiers cleanly into the exact same UI state without re-running the agent.
+- **Adaptive Health Polling & Auto-Refresh** ([page.tsx](../../web/app/page.tsx#L157-L227))
+  - Initial mount probes `/health`, then triggers `refreshModels()` and `refreshSessions()` (`L178-L181`).
+  - Interval polls every `1500 ms` while `!health || anyServiceStarting`, throttling down to `15000 ms` once dependencies settle (`L202`). Whenever Ollama transitions to `"online"`, `refreshModels()` reloads installed Ollama tags (`L170-L174`, `L212-L216`).
+- **Customer/Developer Mode, Keyboard Shortcuts & Local Storage** ([page.tsx](../../web/app/page.tsx#L50-L303))
+  - Defines `INITIAL_STEPS`, `CUSTOMER_NODE_LABELS`, `PROVIDER_STORAGE_KEY = "deepsearch.provider_config.v1"`, and `DEV_MODE_STORAGE_KEY = "deepsearch.dev_mode.v1"` plus `sanitizeFilename` for `.md` downloads.
+  - Defaults `devMode` to `false` (Customer-Centric UI) with the right-hand inspector collapsed (`rightOpen = false`) until a run starts or a citation is inspected; restoring `devMode = true` from `localStorage` opens the inspector by default (`L256-L265`).
+  - `Ctrl/Cmd+Shift+D` toggles `devMode` (`toggleDevMode` at `L241-L254`), `Ctrl/Cmd+B` toggles `LeftSidebar`, `Ctrl/Cmd+J` toggles `AgentInspector`, `Ctrl/Cmd+K` focuses `ComposerBar`.
+  - `handleSaveProviderConfig` (`L289-L303`) persists config under `PROVIDER_STORAGE_KEY` and strips `apiKey` unless `rememberKeyLocally` is checked (`L297`).
+- **Research Lifecycle (`handleRunResearch`, `updateStepFromStatus`)** ([page.tsx](../../web/app/page.tsx#L386-L523))
+  - Creates a fresh `AbortController` (`L414-L416`), resets refs/state (`resetWorkbenchForRun` at `L305-L325`), and starts a 200ms elapsed timer (`L230-L238`).
+  - `updateStepFromStatus` (`L386-L408`): Marks active/completed steps and—when `"search_scrape"` restarts during a reflection cycle—resets downstream steps (`ingestion`..`compiler`) back to `"pending"` (`L402-L404`).
+  - `onDone` (`L479-L493`): Swaps in authoritative `evt.final_report`, clears temporary `chunkPreviewMap({})`, marks all 6 steps `"completed"`, and calls `refreshSessions()`.
+  - `handleSelectSession` (`L335-L369`): Hydrates saved dossiers cleanly into the exact same UI state without re-running the agent.
 
 ---
 
 ### 4.4 Workbench Components (`web/components/workbench/`)
 
-- **[TopBar.tsx](../../web/components/workbench/TopBar.tsx) (164L):** (`TopBarProps`) Displays sidebar toggles, topic breadcrumb, live amber pulsing active node pill (`activeNodeLabel`), Obsidian/Paper theme toggle, conditional Phoenix Trace button, `.md` export, and browser Print/PDF trigger.
+- **[TopBar.tsx](../../web/components/workbench/TopBar.tsx) (191L):** (`TopBarProps`) Displays sidebar toggles, topic breadcrumb, live amber pulsing active node pill (`activeNodeLabel`, mapped to plain-language labels in Customer Mode), Obsidian/Paper theme toggle, subtle `Code2` Developer Mode toggle (`Ctrl+Shift+D`), `devMode`-gated Phoenix Trace button, `.md` export, and browser Print/PDF trigger.
 - **[LeftSidebar.tsx](../../web/components/workbench/LeftSidebar.tsx) (156L):** (`LeftSidebarProps`, `formatRelativeDate`) Shows `"New"` reset button (disabled while streaming), clickable `Outline` navigation jumping via `slugifyHeading`, and saved `Sessions` history cards with hover delete (`e.stopPropagation()` at `L140`).
-- **[ComposerBar.tsx](../../web/components/workbench/ComposerBar.tsx) (143L):** (`ComposerBarProps`) `Ctrl/Cmd+Enter` prompt textarea (`L36-L43`), provider modal pill, `Depth` selector (`maxIterations`: `0, 1, 2, 3, 5`), `Retain RAG` checkbox (`retainCollection`), and `Run`/`Stop` button.
-- **[ReportCanvas.tsx](../../web/components/workbench/ReportCanvas.tsx) (280L):** (`ReportCanvasProps`)
-  - Renders three states: empty onboarding with quick-prompt buttons (`L196-L235`), early-run pulsing placeholder (`L236-L251`), and Raw Markdown vs. `ReactMarkdown` (`remarkGfm`, `remarkMath`, `remarkCitations`, `rehypeKatex` at `L252-L275`).
-  - Custom `h2`/`h3` renderers extract heading text (`extractText`) to inject `id={slugifyHeading(text)}` (`L63-L78`) for sidebar outline jumps; custom `span` renderer (`L86-L119`) dispatches `data-citation-id` -> `CitationPopover(citationMap)` and `data-chunk-id` -> `CitationPopover(chunkPreviewMap)` (supporting both full and 8-char chunk IDs).
-- **[CitationPopover.tsx](../../web/components/workbench/CitationPopover.tsx) (142L):** (`CitationPopoverProps`) Renders clickable `[N]` / `[chunk]` badges that open an outside-click/Esc-dismissible floating card (`L38-L61`) showing source title, `safeHostname` external link, quoted `snippet` (`line-clamp-5`), and `chunk_id`, while highlighting the source in `AgentInspector` (`onInspectSource`).
-- **[AgentInspector.tsx](../../web/components/workbench/AgentInspector.tsx) (341L):** (`AgentInspectorProps`, `StepIcon`, `safeDomain`) Left-edge drag-resizable drawer (`280–540 px`, `L69-L90`) with three tabs: `Pipeline` (6 node cards, search queries, scraped domains), `Sources` (compiled `citationMap` sorted numerically or fallback `scrapedUrls` during streaming), and `Logs` (Phoenix trace deep-link card + raw node token log stream).
-- **[ProviderModal.tsx](../../web/components/workbench/ProviderModal.tsx) (325L):** (`ProviderModalProps`) Configures `ollama`, `openrouter`, `openai`, `anthropic`, and `custom` providers, showing live Ollama status, `.env key available` badge (`has_env_key`), masked API key input, and opt-in `rememberKeyLocally` checkbox.
-- **[StatusBar.tsx](../../web/components/workbench/StatusBar.tsx) (225L):** (`StatusBarProps`, `StatusDot`, `statusLabel`) Bottom 24px bar with interactive `Ollama`, `Qdrant`, and `Phoenix` pills (`online`, `starting...`, `offline`, `disabled`, `error`)—one-clicking `offline`/`disabled` calls `onStartService`, clicking `online` Phoenix opens the trace UI, and clicking `error` opens a diagnostic detail popover (`L86-L105`, `L141-L201`).
+- **[ComposerBar.tsx](../../web/components/workbench/ComposerBar.tsx) (200L):** (`ComposerBarProps`, `formatCustomerModelLabel`) `Ctrl/Cmd+Enter` prompt textarea, provider modal pill, `Depth` selector (`Quick`/`Standard`/`Deep` in Customer Mode; `0, 1, 2, 3, 5` in Dev Mode), `devMode`-gated `Retain RAG` checkbox (`retainCollection`), and `Research`/`Run` + `Stop` buttons.
+- **[ReportCanvas.tsx](../../web/components/workbench/ReportCanvas.tsx) (302L):** (`ReportCanvasProps`)
+  - Renders three states: Customer vs. Dev empty onboarding with quick-prompt buttons (hiding technical stack jargon and shortcut hints when `!devMode`), early-run pulsing placeholder, and Raw Markdown vs. `ReactMarkdown` (`remarkGfm`, `remarkMath`, `remarkCitations`, `rehypeKatex`).
+  - Custom `h2`/`h3` renderers extract heading text (`extractText`) to inject `id={slugifyHeading(text)}` for sidebar outline jumps; custom `span` renderer dispatches `data-citation-id` -> `CitationPopover(citationMap)` and `data-chunk-id` -> `CitationPopover(chunkPreviewMap)` (supporting both full and 8-char chunk IDs), forwarding `devMode`.
+- **[CitationPopover.tsx](../../web/components/workbench/CitationPopover.tsx) (215L):** (`CitationPopoverProps`) Renders `[N]` / `[chunk]` badges with hover-to-preview (80ms open intent, 150ms close grace delay), click-to-pin + `onInspectSource`, viewport-aware placement (`alignRight`/`openUp`), clickable `safeHostname` link, quoted `snippet` (`line-clamp-5`), and `devMode`-gated `chunk_id`.
+- **[AgentInspector.tsx](../../web/components/workbench/AgentInspector.tsx) (368L):** (`AgentInspectorProps`, `CUSTOMER_STEP_LABELS`, `StepIcon`, `safeDomain`) Left-edge drag-resizable drawer (`280–540 px`). In Customer Mode, shows `Progress` (`CUSTOMER_STEP_LABELS`) and `Sources` while hiding `Logs`, `iter X/Y`, raw search queries, and `Arize Phoenix Trace`; in Dev Mode, exposes all 3 tabs (`Pipeline`, `Sources`, `Logs`), `iter X/Y`, raw queries, and Phoenix deep-link.
+- **[ProviderModal.tsx](../../web/components/workbench/ProviderModal.tsx) (327L):** (`ProviderModalProps`) Configures `ollama` (`Local AI (Private)` in Customer Mode), `openrouter`, `openai`, `anthropic`, and `custom` providers, showing live Ollama status, `.env key available` badge (`has_env_key`), masked API key input, and opt-in `rememberKeyLocally` checkbox.
+- **[StatusBar.tsx](../../web/components/workbench/StatusBar.tsx) (288L):** (`StatusBarProps`, `StatusDot`, `statusLabel`) Bottom 24px bar. In Customer Mode, aggregates `Ollama` + `Qdrant` into a single `Ready` / `Local engine offline — Start` pill (hiding `Phoenix`) and shows `{citationCount} source(s)` + elapsed time; in Dev Mode, shows interactive `Ollama`, `Qdrant`, and `Phoenix` pills (`online`, `starting...`, `offline`, `disabled`, `error`) with diagnostic popovers and full telemetry.
 
 ---
 

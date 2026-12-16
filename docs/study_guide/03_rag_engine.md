@@ -22,7 +22,7 @@ Read `rag/` from schemas and splitting up through indexing, retrieval, and reran
 3. [rag/chunking.py](../../rag/chunking.py#L1-L253) — `RecursiveMarkdownChunker` heading-breadcrumb parser & splitter
 4. [rag/embeddings.py](../../rag/embeddings.py#L1-L124) — `CPUEmbeddingPipeline` (FastEmbed dense + BM25 sparse)
 5. [rag/vector_store.py](../../rag/vector_store.py#L1-L236) — `EphemeralVectorStore` per-session Qdrant lifecycle & telemetry
-6. [rag/hybrid_retriever.py](../../rag/hybrid_retriever.py#L1-L163) — `HybridRetriever` (`hybrid`, `dense_only`, `sparse_only`)
+6. [rag/hybrid_retriever.py](../../rag/hybrid_retriever.py#L1-L153) — `HybridRetriever` (`hybrid`, `dense_only`, `sparse_only`)
 7. [rag/reranker.py](../../rag/reranker.py#L1-L85) — `CrossEncoderReranker` sigmoid scoring & Top-4 narrowing
 
 ---
@@ -123,15 +123,15 @@ Manages per-session Qdrant collections, hybrid point payloads, telemetry, and au
 
 ---
 
-### 4.5 [rag/hybrid_retriever.py](../../rag/hybrid_retriever.py) (163 lines)
+### 4.5 [rag/hybrid_retriever.py](../../rag/hybrid_retriever.py) (153 lines)
 
 Executes server-side dense, sparse, or fused RRF retrieval inside Qdrant.
 
-- **`HybridRetriever.retrieve`** ([hybrid_retriever.py](../../rag/hybrid_retriever.py#L19-L163))
+- **`HybridRetriever.retrieve`** ([hybrid_retriever.py](../../rag/hybrid_retriever.py#L19-L153))
   - Validates `rrf_k >= 1` upfront in `__init__` (`L19-L28`).
   - Supports `mode` in `{"hybrid", "dense_only", "sparse_only"}` (`L36`, `L60-L125`), allowing `eval/run_retrieval_benchmark.py` to run controlled ablations against the exact same production retriever.
   - **Empty Sparse Guard (`L71-L72`, `L96-L106`):** If BM25 produces zero non-empty token indices (e.g., stopword-only query), `sparse_only` returns `[]` and `hybrid` omits the sparse `Prefetch` sub-query instead of sending an invalid empty sparse vector to Qdrant.
-  - **Hybrid RRF Fusion (`L84-L125`):** Sends two `models.Prefetch(..., limit=prefetch_limit)` queries (default 50 each) fused into `top_k=15` candidates using `models.FusionQuery(fusion=models.Fusion.RRF)` on remote Qdrant `v1.12.1` at default `rrf_k == 60`, or `models.RrfQuery(rrf=models.Rrf(k=self.rrf_k))` when `:memory:` mode is active (preventing Qdrant-local's `k=2` default) or `rrf_k != 60` (`v1.17+`).
+  - **Hybrid RRF Fusion (`L84-L115`):** Sends two `models.Prefetch(..., limit=prefetch_limit)` queries (default 50 each) fused into `top_k=15` candidates using `models.RrfQuery(rrf=models.Rrf(k=self.rrf_k))` uniformly across both `:memory:` mode and Docker Qdrant (`v1.17+`).
   - Reconstructs `DocumentChunk` + `ScoredChunk(rrf_score=point.score)` (`L128-L161`).
 
 ---
