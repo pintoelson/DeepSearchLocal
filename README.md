@@ -173,9 +173,6 @@ uv run uvicorn api.main:app --reload --port 8000
 # 2. Start the Next.js workbench UI (http://localhost:3000)
 cd web && npm run dev
 
-# Optional: Run the standalone MCP server for external clients (e.g., Claude Desktop / Cursor)
-uv run python -m mcp_server.server
-
 # Optional: Launch the Tauri desktop shell
 cd src-tauri && cargo tauri dev
 ```
