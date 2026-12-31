@@ -20,6 +20,66 @@ from telemetry.spans import llm_span, record_llm_result
 
 logger = logging.getLogger(__name__)
 
+VALID_THINKING_LEVELS = ("off", "low", "medium", "high")
+_KNOWN_THINKING_MODEL_PREFIXES = (
+    "qwen3",
+    "deepseek-r1",
+    "qwq",
+    "gpt-oss",
+    "openai-gpt-oss",
+    "cogito",
+    "o1",
+    "o3",
+    "o4",
+    "gpt-5",
+    "gemini-2.5",
+)
+
+
+def _normalize_thinking_level(value: str | None) -> str | None:
+    """Normalize a thinking/reasoning level string to off|low|medium|high, or None if invalid."""
+    if not value:
+        return None
+    normalized = value.strip().lower()
+    if normalized in ("off", "none", "false", "0", "no"):
+        return "off"
+    if normalized in ("low", "medium", "high"):
+        return normalized
+    if normalized in ("true", "1", "yes", "on"):
+        return "medium"
+    return None
+
+
+def resolve_thinking_level(
+    explicit: str | None = None,
+    *,
+    provider: str = "",
+    model: str = "",
+) -> str:
+    """Resolve effective thinking level from explicit override, THINKING_LEVEL env, or legacy env vars."""
+    parsed = _normalize_thinking_level(explicit)
+    if parsed is not None:
+        return parsed
+
+    env_level = _normalize_thinking_level(os.getenv("THINKING_LEVEL"))
+    if env_level is not None:
+        return env_level
+
+    normalized_provider = provider.strip().lower()
+    if normalized_provider == "ollama" and os.getenv("OLLAMA_DISABLE_THINKING") is not None:
+        disable = os.getenv("OLLAMA_DISABLE_THINKING", "true").strip().lower()
+        return "medium" if disable in ("false", "0", "no") else "off"
+
+    if normalized_provider != "ollama" and os.getenv("OPENAI_REASONING_EFFORT") is not None:
+        legacy = _normalize_thinking_level(os.getenv("OPENAI_REASONING_EFFORT"))
+        if legacy is not None:
+            return legacy
+
+    if normalized_provider != "ollama" and model.lower().startswith(("gpt-oss", "openai-gpt-oss")):
+        return "low"
+
+    return "off"
+
 
 @dataclass(frozen=True)
 class StreamContext:
@@ -216,6 +276,8 @@ class AgentLLM(BaseAgentLLM):
 
     _MAX_OLLAMA_NUM_CTX = 32768
     _context_length_cache: dict[tuple[str, str], int] = {}
+    _ollama_capabilities_cache: dict[tuple[str, str], set[str] | None] = {}
+    _openai_unsupported_reasoning_cache: set[tuple[str, str]] = set()
 
     def __init__(
         self,
@@ -225,10 +287,19 @@ class AgentLLM(BaseAgentLLM):
         api_key: str | None = None,
         timeout: float | None = None,
         token_callback: Callable[[str], Any] | None = None,
+        thinking_level: str | None = None,
     ) -> None:
         self.model = model
         self.provider = provider.lower()
         self.api_key = api_key or ""
+        self._thinking_level_explicit = _normalize_thinking_level(thinking_level) is not None or (
+            _normalize_thinking_level(os.getenv("THINKING_LEVEL")) is not None
+        )
+        self.thinking_level = resolve_thinking_level(
+            thinking_level,
+            provider=self.provider,
+            model=self.model,
+        )
         if timeout is not None:
             self.timeout = timeout
         elif self.provider == "ollama":
@@ -268,15 +339,20 @@ class AgentLLM(BaseAgentLLM):
 
         return None
 
-    async def get_context_length(self) -> int | None:
-        """Query Ollama /api/show for the model's effective context window in tokens."""
+    @staticmethod
+    def _parse_ollama_capabilities(show_payload: dict[str, Any]) -> set[str] | None:
+        """Extract normalized capability strings from an Ollama /api/show response."""
+        capabilities = show_payload.get("capabilities")
+        if isinstance(capabilities, list):
+            return {str(item).strip().lower() for item in capabilities if item}
+        return None
+
+    async def _fetch_ollama_show(self) -> dict[str, Any] | None:
+        """Query Ollama /api/show and update context-length and capability caches."""
         if self.provider != "ollama":
             return None
 
         cache_key = (self.base_url, self.model)
-        if cache_key in self._context_length_cache:
-            return self._context_length_cache[cache_key]
-
         url = f"{self.base_url}/api/show"
         try:
             async with httpx.AsyncClient(timeout=min(self.timeout, 5.0)) as client:
@@ -287,10 +363,37 @@ class AgentLLM(BaseAgentLLM):
                 ctx_len = self._parse_ollama_context_length(data)
                 if ctx_len is not None:
                     self._context_length_cache[cache_key] = ctx_len
-                    return ctx_len
+                caps = self._parse_ollama_capabilities(data)
+                self._ollama_capabilities_cache[cache_key] = caps
+                return data
         except Exception as e:  # noqa: BLE001
             logger.debug("Failed to query Ollama /api/show for '%s': %s", self.model, e)
+        return None
 
+    async def get_context_length(self) -> int | None:
+        """Query Ollama /api/show for the model's effective context window in tokens."""
+        if self.provider != "ollama":
+            return None
+
+        cache_key = (self.base_url, self.model)
+        if cache_key in self._context_length_cache:
+            return self._context_length_cache[cache_key]
+
+        await self._fetch_ollama_show()
+        return self._context_length_cache.get(cache_key)
+
+    async def _supports_ollama_thinking(self) -> bool | None:
+        """Return True/False if Ollama /api/show reports thinking capability, or None if unknown."""
+        if self.provider != "ollama":
+            return None
+
+        cache_key = (self.base_url, self.model)
+        if cache_key not in self._ollama_capabilities_cache:
+            await self._fetch_ollama_show()
+
+        caps = self._ollama_capabilities_cache.get(cache_key)
+        if caps is not None:
+            return "thinking" in caps
         return None
 
     async def agenerate(
@@ -333,15 +436,25 @@ class AgentLLM(BaseAgentLLM):
                     cached_ctx = self._context_length_cache.get((self.base_url, self.model))
                     if cached_ctx and cached_ctx > 4096:
                         payload["options"]["num_ctx"] = min(cached_ctx, self._MAX_OLLAMA_NUM_CTX)
-                    if (
-                        self.model.lower().startswith("qwen3.5")
-                        and os.getenv("OLLAMA_DISABLE_THINKING", "true").lower() in ("true", "1", "yes")
-                    ):
-                        payload["think"] = False
+
+                    supports_thinking = await self._supports_ollama_thinking()
+                    if supports_thinking is None:
+                        supports_thinking = self.model.lower().startswith(_KNOWN_THINKING_MODEL_PREFIXES)
+                    if supports_thinking:
+                        if self.thinking_level == "off":
+                            payload["think"] = False
+                        elif self.model.lower().startswith(("gpt-oss", "openai-gpt-oss")):
+                            payload["think"] = self.thinking_level
+                        else:
+                            payload["think"] = True
                     headers = {"Content-Type": "application/json"}
 
                     if not stream:
                         response = await client.post(url, json=payload, headers=headers)
+                        if response.status_code == 400 and "think" in payload:
+                            payload = {k: v for k, v in payload.items() if k != "think"}
+                            self._ollama_capabilities_cache[(self.base_url, self.model)] = set()
+                            response = await client.post(url, json=payload, headers=headers)
                         response.raise_for_status()
                         data = response.json()
                         output_text = data.get("message", {}).get("content") or ""
@@ -448,7 +561,8 @@ class AgentLLM(BaseAgentLLM):
 
                     resolved_max_tokens = max_tokens
                     is_gpt_oss = self.model.lower().startswith(("gpt-oss", "openai-gpt-oss"))
-                    if is_gpt_oss:
+                    is_known_reasoning = self.model.lower().startswith(_KNOWN_THINKING_MODEL_PREFIXES)
+                    if is_gpt_oss or self.thinking_level != "off":
                         resolved_max_tokens = max(max_tokens, 3000)
 
                     stream = self.token_callback is not None
@@ -460,8 +574,12 @@ class AgentLLM(BaseAgentLLM):
                         "stream": stream,
                         "stop": ["<|im_end|>", "<|endoftext|>"],
                     }
-                    if is_gpt_oss:
-                        payload["reasoning_effort"] = os.getenv("OPENAI_REASONING_EFFORT", "low")
+                    cache_key = (self.base_url, self.model)
+                    if cache_key not in self._openai_unsupported_reasoning_cache:
+                        if self.thinking_level != "off":
+                            payload["reasoning_effort"] = self.thinking_level
+                        elif is_gpt_oss or (self._thinking_level_explicit and is_known_reasoning):
+                            payload["reasoning_effort"] = "none" if not is_gpt_oss else "low"
                     if stream:
                         payload["stream_options"] = {"include_usage": True}
                     headers = {"Content-Type": "application/json"}
@@ -470,6 +588,12 @@ class AgentLLM(BaseAgentLLM):
 
                     if not stream:
                         response = await client.post(url, json=payload, headers=headers)
+                        if response.status_code == 400 and "reasoning_effort" in payload:
+                            payload = {
+                                k: v for k, v in payload.items() if k != "reasoning_effort"
+                            }
+                            self._openai_unsupported_reasoning_cache.add(cache_key)
+                            response = await client.post(url, json=payload, headers=headers)
                         response.raise_for_status()
                         data = response.json()
                         usage = data.get("usage") or {}

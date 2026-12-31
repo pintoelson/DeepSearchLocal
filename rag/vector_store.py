@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
 import time
 import uuid
 from collections.abc import Generator
 from contextlib import contextmanager
-from typing import Any
+from typing import Any, Literal
 
 from qdrant_client import QdrantClient, models
 
@@ -17,6 +18,18 @@ from rag.models import DocumentChunk
 from telemetry.spans import embedding_span, record_embedding_batch
 
 logger = logging.getLogger(__name__)
+
+QdrantMode = Literal["memory", "server"]
+
+
+def resolve_qdrant_mode() -> QdrantMode:
+    """Resolve Qdrant execution mode from QDRANT_MODE env var, defaulting to 'memory'."""
+    raw = os.getenv("QDRANT_MODE", "memory").strip().lower()
+    if raw in ("server", "docker", "remote"):
+        return "server"
+    if raw and raw != "memory":
+        logger.warning("Unknown QDRANT_MODE=%r; defaulting to 'memory'.", raw)
+    return "memory"
 
 
 class EphemeralVectorStore:
@@ -36,29 +49,32 @@ class EphemeralVectorStore:
 
     def __init__(
         self,
-        host: str = "localhost",
-        port: int = 6333,
-        use_memory: bool = False,
+        host: str | None = None,
+        port: int | None = None,
+        use_memory: bool | None = None,
         embedding_pipeline: CPUEmbeddingPipeline | None = None,
     ) -> None:
-        """Initialize EphemeralVectorStore in either network or in-memory mode."""
-        self.host = host
-        self.port = port
-        self.use_memory = use_memory
+        """Initialize EphemeralVectorStore in either in-memory (default) or network server mode."""
+        self.host = host or os.getenv("QDRANT_HOST", "localhost").strip() or "localhost"
+        self.port = port if port is not None else int(os.getenv("QDRANT_PORT", "6333"))
+        if use_memory is None:
+            self.use_memory = resolve_qdrant_mode() == "memory"
+        else:
+            self.use_memory = use_memory
         self.embedding_pipeline = embedding_pipeline or CPUEmbeddingPipeline()
 
         if self.use_memory:
             logger.info("Initializing EphemeralVectorStore in :memory: mode.")
             self.client = QdrantClient(location=":memory:")
         else:
-            logger.info("Connecting EphemeralVectorStore to Qdrant at %s:%s", host, port)
+            logger.info("Connecting EphemeralVectorStore to Qdrant at %s:%s", self.host, self.port)
             try:
-                self.client = QdrantClient(host=host, port=port, timeout=5.0)
+                self.client = QdrantClient(host=self.host, port=self.port, timeout=5.0)
             except Exception as e:  # noqa: BLE001
                 logger.warning(
                     "Failed to connect to Qdrant at %s:%s (%s). Falling back to :memory: mode.",
-                    host,
-                    port,
+                    self.host,
+                    self.port,
                     e,
                 )
                 self.client = QdrantClient(location=":memory:")

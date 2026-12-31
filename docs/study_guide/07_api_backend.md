@@ -17,13 +17,13 @@
 
 1. [api/__init__.py](../../api/__init__.py#L1-L1) & [api/routes/__init__.py](../../api/routes/__init__.py#L1-L7) — Package boundaries
 2. [api/session_store.py](../../api/session_store.py#L1-L142) — `SessionRecord`, `SessionSummary`, atomic file store
-3. [api/service_manager.py](../../api/service_manager.py#L1-L341) — Background Ollama/Qdrant/Phoenix lifecycle & ownership safety
+3. [api/service_manager.py](../../api/service_manager.py#L1-L352) — Background Ollama/Qdrant/Phoenix lifecycle & ownership safety
 4. [api/llm_client.py](../../api/llm_client.py#L1-L204) — `LocalLLMClient` dual-engine wrapper
 5. [api/routes/models.py](../../api/routes/models.py#L1-L103) — `GET /api/models` live Ollama tag polling & provider presets
 6. [api/routes/services.py](../../api/routes/services.py#L1-L25) — `POST /api/services/{service}/start`
 7. [api/routes/sessions.py](../../api/routes/sessions.py#L1-L51) — `GET`/`DELETE /api/sessions`
 8. [api/routes/research.py](../../api/routes/research.py#L1-L476) — `POST /api/research/stream` SSE queue pump & reducer replay
-9. [api/main.py](../../api/main.py#L1-L160) — `create_app`, `resolve_cors_origins`, `lifespan`, `/health` dependency overlay & optional static mount
+9. [api/main.py](../../api/main.py#L1-L175) — `create_app`, `resolve_cors_origins`, `lifespan`, `/health` dependency overlay & optional static mount
 
 ---
 
@@ -63,35 +63,37 @@ sequenceDiagram
 
 ## 4. File-by-File, Block-by-Block Deep Dive
 
-### 4.1 [api/main.py](../../api/main.py) (160 lines)
+### 4.1 [api/main.py](../../api/main.py) (175 lines)
 
 Bootstraps environment variables, lifespan background services, routers, `/health` aggregation, and optional static hosting.
 
 - **Env Order, CORS & Lifespan** ([main.py](../../api/main.py#L17-L88))
-  - Calls `load_dotenv()` at `L17` **before** importing routers/managers (`L19-L24`) so module-level `os.getenv(...)` calls see `.env`.
-  - `resolve_cors_origins()` (`L55-L59`) parses comma-separated `CORS_ORIGINS` overrides and falls back to `["*"]` when unset.
-  - `lifespan` (`L65-L72`): Calls `get_service_manager().start_all_background()` (non-blocking async task spawning) on startup and `await service_manager.shutdown()` on exit.
-- **`/health` Dependency Probe Overlay** ([main.py](../../api/main.py#L27-L52), [L95-L145](../../api/main.py#L95-L145))
-  - Concurrently probes Ollama (`/`), Qdrant (`/healthz`), and Phoenix (`/`) via `_probe_service` (`L27-L37`) inside `asyncio.gather` with 1.5s timeouts (`L101-L109`).
-  - `_merge_service_status` (`L40-L52`): If an HTTP probe reports `"offline"`, checks `ServiceManager.get_state(service_name)` and overlays `"starting"` or `"error"` (with `last_error`) so the UI StatusBar distinguishes "currently booting" from "broken/offline".
-  - Only queries `telemetry.get_trace_url()` via `asyncio.to_thread` when Phoenix is `"online"` (`L122-L125`) so offline probes never block on Relay ID resolution.
-- **Optional Static Frontend** ([main.py](../../api/main.py#L147-L150)): If `SERVE_STATIC_WEB=true` and `web/out/` exists, mounts the static Next.js build at `/`.
+  - Calls `load_dotenv()` at `L17` **before** importing routers/managers (`L19-L25`) so module-level `os.getenv(...)` calls see `.env`.
+  - `resolve_cors_origins()` (`L56-L60`) parses comma-separated `CORS_ORIGINS` overrides and falls back to `["*"]` when unset.
+  - `lifespan` (`L66-L73`): Calls `get_service_manager().start_all_background()` (non-blocking async task spawning) on startup and `await service_manager.shutdown()` on exit.
+- **`/health` Dependency Probe Overlay** ([main.py](../../api/main.py#L28-L53), [L96-L160](../../api/main.py#L96-L160))
+  - Concurrently probes Ollama (`/`) and Phoenix (`/`) via `_probe_service` (`L28-L38`) inside `asyncio.gather` with 1.5s timeouts (`L104-L120`).
+  - Checks `resolve_qdrant_mode()`: in default `"memory"` mode (`L105-L114`), skips probing `:6333` and reports Qdrant as `{"status": "online", "url": "memory://", "mode": "memory"}`. In `"server"` mode (`L115-L123`), probes `/healthz` and attaches `"mode": "server"`.
+  - `_merge_service_status` (`L41-L53`): If an HTTP probe reports `"offline"`, checks `ServiceManager.get_state(service_name)` and overlays `"starting"` or `"error"` (with `last_error`) so the UI StatusBar distinguishes "currently booting" from "broken/offline".
+  - Only queries `telemetry.get_trace_url()` via `asyncio.to_thread` when Phoenix is `"online"` (`L137-L140`) so offline probes never block on Relay ID resolution.
+- **Optional Static Frontend** ([main.py](../../api/main.py#L162-L165)): If `SERVE_STATIC_WEB=true` and `web/out/` exists, mounts the static Next.js build at `/`.
 
 ---
 
-### 4.2 [api/service_manager.py](../../api/service_manager.py) (341 lines)
+### 4.2 [api/service_manager.py](../../api/service_manager.py) (352 lines)
 
-Supervises local Ollama, Qdrant Docker container, and Arize Phoenix safely without clobbering pre-existing daemons.
+Supervises local Ollama, Qdrant (in-memory by default, or Docker in server mode), and Arize Phoenix safely without clobbering pre-existing daemons.
 
-- **Loopback Guard & Locks** ([service_manager.py](../../api/service_manager.py#L24-L76))
-  - `is_local_url` (`L27-L33`): Restricts hostname to `{"localhost", "127.0.0.1", "::1"}` so `ServiceManager` never tries spawning processes for remote cloud URLs.
-  - `_probe_http` (`L36-L43`) & `ServiceRuntimeState` (`L47-L51`): Async status prober and mutable per-service state container (`status`, `last_error`).
-  - Per-service `asyncio.Lock` (`L64-L68`) prevents concurrent `/api/services/{service}/start` clicks and startup tasks from double-launching processes.
-- **Non-Destructive Ownership Model** ([service_manager.py](../../api/service_manager.py#L105-L275))
-  - `ensure_ollama_started` (`L105-L170`): Probes `/` first; if already online, marks `"online"` without setting `_owned_ollama_proc` (`L109-L111`). Otherwise spawns `ollama serve` with `start_new_session=True` (`L130-L136`), polls up to 15s, and handles races where `systemd` starts Ollama right as the spawned process exits (`L152-L156`).
-  - `ensure_qdrant_started` (`L172-L244`): Tries `docker start deepsearch-qdrant` (`L198-L205`), falling back to `docker compose up -d qdrant` (`L214-L224`), polling `/healthz` up to 20s and setting `_owned_qdrant_container = True`.
-  - `ensure_phoenix_started(force_enable=False)` (`L246-L274`): Runs `telemetry.start()` via `asyncio.to_thread` and sets `_owned_phoenix = telemetry.is_owned_embedded`. Note `trigger_start("phoenix")` passes `force_enable=True` (`L278-L287`) so a user manually clicking "Start" in the UI overrides `PHOENIX_ENABLED=false`.
-- **Clean Shutdown** ([service_manager.py](../../api/service_manager.py#L290-L330)): Cancels active startup tasks, terminates only `_owned_ollama_proc` (SIGTERM -> 3s wait -> SIGKILL), runs `docker stop deepsearch-qdrant` only if `_owned_qdrant_container` is True, and stops/flushes Phoenix appropriately.
+- **Loopback Guard & Locks** ([service_manager.py](../../api/service_manager.py#L25-L77))
+  - `is_local_url` (`L28-L34`): Restricts hostname to `{"localhost", "127.0.0.1", "::1"}` so `ServiceManager` never tries spawning processes for remote cloud URLs.
+  - `_probe_http` (`L37-L44`) & `ServiceRuntimeState` (`L48-L52`): Async status prober and mutable per-service state container (`status`, `last_error`).
+  - Per-service `asyncio.Lock` (`L65-L69`) prevents concurrent `/api/services/{service}/start` clicks and startup tasks from double-launching processes.
+- **Non-Destructive Ownership Model** ([service_manager.py](../../api/service_manager.py#L97-L290))
+  - `start_all_background` (`L97-L111`): When `resolve_qdrant_mode() == "memory"`, immediately marks Qdrant `"online"` and only starts `("ollama", "phoenix")`.
+  - `ensure_ollama_started` (`L113-L178`): Probes `/` first; if already online, marks `"online"` without setting `_owned_ollama_proc` (`L117-L119`). Otherwise spawns `ollama serve` with `start_new_session=True` (`L138-L144`), polls up to 15s, and handles races where `systemd` starts Ollama right as the spawned process exits (`L160-L164`).
+  - `ensure_qdrant_started` (`L180-L256`): Returns `"online"` immediately in `"memory"` mode (`L183-L185`). In `"server"` mode, tries `docker start deepsearch-qdrant` (`L210-L217`), falling back to `docker compose up -d qdrant` (`L226-L236`), polling `/healthz` up to 20s and setting `_owned_qdrant_container = True`.
+  - `ensure_phoenix_started(force_enable=False)` (`L258-L286`): Runs `telemetry.start()` via `asyncio.to_thread` and sets `_owned_phoenix = telemetry.is_owned_embedded`. Note `trigger_start("phoenix")` passes `force_enable=True` (`L290-L299`) so a user manually clicking "Start" in the UI overrides `PHOENIX_ENABLED=false`.
+- **Clean Shutdown** ([service_manager.py](../../api/service_manager.py#L302-L342)): Cancels active startup tasks, terminates only `_owned_ollama_proc` (SIGTERM -> 3s wait -> SIGKILL), runs `docker stop deepsearch-qdrant` only if `_owned_qdrant_container` is True, and stops/flushes Phoenix appropriately.
 
 ---
 
@@ -119,33 +121,33 @@ Standalone dual-engine async client normalizing Ollama `/api/chat` responses int
 
 ### 4.5 Supporting Routers: `models.py`, `services.py`, `sessions.py`
 
-- **[api/routes/models.py](../../api/routes/models.py) (103 lines):** `list_models_and_providers` (`L38-L103`, `GET /api/models`) queries local Ollama `/api/tags` (`fetch_ollama_models`, 1.5s timeout at `L19-L34`) and returns 5 provider presets (`ollama`, `openrouter`, `openai`, `anthropic`, `custom`) with `has_env_key` booleans (scrubbing `"your_..."` placeholders via `_has_env` at `L14-L16` so secrets are never sent to the browser!).
+- **[api/routes/models.py](../../api/routes/models.py) (154 lines):** `list_models_and_providers` (`L79-L154`, `GET /api/models`) queries local Ollama `/api/tags` (`fetch_ollama_models`, 1.5s timeout at `L22-L37`) and probes `/api/show` concurrently (`fetch_ollama_model_capabilities` at `L40-L76`) to return `default_thinking_level`, `ollama_thinking_support`, and 5 provider presets (`ollama`, `openrouter`, `openai`, `anthropic`, `custom`) with `has_env_key` booleans (scrubbing `"your_..."` placeholders via `_has_env` at `L17-L19` so secrets are never sent to the browser!).
 - **[api/routes/services.py](../../api/routes/services.py) (25 lines):** `start_service` (`L15-L25`, `POST /api/services/{service}/start`) delegates to `ServiceManager.trigger_start(service)` and returns `{service, status, detail}`.
 - **[api/routes/sessions.py](../../api/routes/sessions.py) (51 lines):** Exposes `list_research_sessions` (`L15-L19`, `GET /api/sessions`), `get_research_session` (`L23-L35`, `GET /api/sessions/{session_id}`), and `delete_research_session` (`L39-L51`, `DELETE /api/sessions/{session_id}`), translating invalid ID `ValueError`s into HTTP `400` and missing records into HTTP `404`.
 
 ---
 
-### 4.6 [api/routes/research.py](../../api/routes/research.py) (476 lines)
+### 4.6 [api/routes/research.py](../../api/routes/research.py) (482 lines)
 
 Core SSE research endpoint orchestrating provider overrides, LangGraph execution, reducer replay, and client-abort cancellation.
 
-- **Request Schema & Dynamic Provider Overrides** ([research.py](../../api/routes/research.py#L46-L140))
-  - `ResearchRequest` (`L46-L57`): Validates non-empty `topic`, `0 <= max_iterations <= 5`, `retain_collection`, and transient `provider`/`model`/`base_url`/`api_key`.
-  - `_apply_request_llm_overrides` (`L75-L103`): Preserves non-`AgentLLM` test mocks untouched (`if not isinstance(llm, AgentLLM): return llm` at `L77-L78`). Otherwise creates a request-scoped `AgentLLM`, normalizing `"openrouter"`, `"custom"`, and `"vllm"` to `"openai"` protocol while falling back to `_resolve_env_api_key` (`L60-L72`) if UI omitted a key.
-  - Dependency hooks (`get_llm`, `get_vector_store`, `get_retriever`, `get_reranker`, `get_chunker` at `L106-L139`) allow tests to inject in-memory Qdrant and mock LLMs via `app.dependency_overrides`.
+- **Request Schema & Dynamic Provider Overrides** ([research.py](../../api/routes/research.py#L46-L146))
+  - `ResearchRequest` (`L46-L60`): Validates non-empty `topic`, `0 <= max_iterations <= 5`, `retain_collection`, and transient `provider`/`model`/`base_url`/`api_key`/`thinking_level`.
+  - `_apply_request_llm_overrides` (`L78-L109`): Preserves non-`AgentLLM` test mocks untouched (`if not isinstance(llm, AgentLLM): return llm` at `L80-L81`). Otherwise creates a request-scoped `AgentLLM` forwarding `thinking_level`, normalizing `"openrouter"`, `"custom"`, and `"vllm"` to `"openai"` protocol while falling back to `_resolve_env_api_key` (`L63-L75`) if UI omitted a key.
+  - Dependency hooks (`get_llm`, `get_vector_store`, `get_retriever`, `get_reranker`, `get_chunker` at `L112-L145`) allow tests to inject in-memory Qdrant and mock LLMs via `app.dependency_overrides`.
 
-- **Reducer Parity (`_apply_state_update` & `_dedupe_preserve_order`)** ([research.py](../../api/routes/research.py#L142-L174))
-  - **Design Rationale ("Why"):** `graph.astream(..., stream_mode="updates")` emits only **deltas** returned by each node rather than the full accumulated `ResearchState`. `_apply_state_update` (`L157-L174`) and `_dedupe_preserve_order` (`L146-L154`) replay exact `ResearchState` reducers (`operator.add` on `_LIST_ADD_STATE_FIELDS`, `merge_url_sets` on `scraped_urls`, `merge_section_contexts` on `section_contexts`) onto `last_state_data` so intermediate `agent_status` snapshots and the final `SessionRecord` never lose prior iterations' queries, URLs, or chunks!
+- **Reducer Parity (`_apply_state_update` & `_dedupe_preserve_order`)** ([research.py](../../api/routes/research.py#L148-L180))
+  - **Design Rationale ("Why"):** `graph.astream(..., stream_mode="updates")` emits only **deltas** returned by each node rather than the full accumulated `ResearchState`. `_apply_state_update` (`L163-L180`) and `_dedupe_preserve_order` (`L152-L160`) replay exact `ResearchState` reducers (`operator.add` on `_LIST_ADD_STATE_FIELDS`, `merge_url_sets` on `scraped_urls`, `merge_section_contexts` on `section_contexts`) onto `last_state_data` so intermediate `agent_status` snapshots and the final `SessionRecord` never lose prior iterations' queries, URLs, or chunks!
 
-- **Multi-Channel SSE Pump (`run_agent_pipeline` & `stream_research`)** ([research.py](../../api/routes/research.py#L177-L476))
+- **Multi-Channel SSE Pump (`run_agent_pipeline` & `stream_research`)** ([research.py](../../api/routes/research.py#L183-L482))
   - **Six SSE Event Types Pushed into `queue`:**
-    1. `agent_status` (`L250`, `L298`, `L334`): Initial `"start"`, live per-node/per-section `"started"`, and `"completed"` updates carrying `trace_id`, `trace_url`, `outline`, `search_queries`, `scraped_urls`, and `sections_completed`.
-    2. `token` (streamed, `L212-L221`): Tagged via `get_stream_context()` (`node`, `section`, `iteration`, `is_revision`).
-    3. `chunk_preview` (`L272-L275`): Top-4 reranked chunks emitted immediately when `synthesis_loop` starts drafting a section (`phase == "evidence"`).
-    4. `token` with `"replace": True` (`L281-L291`): Triggered on `phase == "section_sync"` when `synthesis_loop` sanitizes prompt leaks or emits a deterministic insufficient-evidence notice so the UI replaces streamed tokens atomically.
-    5. `citation_map` (`L353-L359`): Emitted as soon as `"compiler"` outputs its normalized citation dictionary.
-    6. `done` / `error` (`L393-L419`): Saved to `SessionStore` before emitting `done` (avoiding race conditions if the UI refreshes session history on `done`), followed by `await queue.put(None)` sentinel in `finally:` (`L421`).
-  - **Disconnect Cancellation Loop (`L451-L475`):** `event_generator()` polls `queue.get()` with a 1.0-second timeout (`L459`), checking `await raw_request.is_disconnected()` (`L454`) each cycle. On client abort or stream close, `finally:` cancels `pipeline_task` cleanly (`L467-L474`), stopping further LLM/scraping spend immediately.
+    1. `agent_status` (`L256`, `L304`, `L340`): Initial `"start"`, live per-node/per-section `"started"`, and `"completed"` updates carrying `trace_id`, `trace_url`, `outline`, `search_queries`, `scraped_urls`, and `sections_completed`.
+    2. `token` (streamed, `L218-L227`): Tagged via `get_stream_context()` (`node`, `section`, `iteration`, `is_revision`).
+    3. `chunk_preview` (`L278-L281`): Top-4 reranked chunks emitted immediately when `synthesis_loop` starts drafting a section (`phase == "evidence"`).
+    4. `token` with `"replace": True` (`L287-L297`): Triggered on `phase == "section_sync"` when `synthesis_loop` sanitizes prompt leaks or emits a deterministic insufficient-evidence notice so the UI replaces streamed tokens atomically.
+    5. `citation_map` (`L359-L365`): Emitted as soon as `"compiler"` outputs its normalized citation dictionary.
+    6. `done` / `error` (`L399-L425`): Saved to `SessionStore` before emitting `done` (avoiding race conditions if the UI refreshes session history on `done`), followed by `await queue.put(None)` sentinel in `finally:` (`L427`).
+  - **Disconnect Cancellation Loop (`L457-L481`):** `event_generator()` polls `queue.get()` with a 1.0-second timeout (`L465`), checking `await raw_request.is_disconnected()` (`L460`) each cycle. On client abort or stream close, `finally:` cancels `pipeline_task` cleanly (`L473-L480`), stopping further LLM/scraping spend immediately.
 
 ---
 

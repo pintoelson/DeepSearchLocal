@@ -171,20 +171,24 @@ export function TopBar({
           <span>PDF</span>
         </button>
 
-        <div className="mx-1 h-4 w-px bg-hairline" />
+        {devMode && (
+          <>
+            <div className="mx-1 h-4 w-px bg-hairline" />
 
-        <button
-          type="button"
-          onClick={onToggleRight}
-          title="Toggle Agent Inspector (Ctrl+J)"
-          className={`flex h-7 w-7 items-center justify-center rounded border text-ink-secondary transition-colors ${
-            rightOpen
-              ? "border-hairline bg-elevated text-ink-primary"
-              : "border-transparent hover:bg-elevated hover:text-ink-primary"
-          }`}
-        >
-          <PanelRight className="h-3.5 w-3.5" />
-        </button>
+            <button
+              type="button"
+              onClick={onToggleRight}
+              title="Toggle Agent Inspector (Ctrl+J)"
+              className={`flex h-7 w-7 items-center justify-center rounded border text-ink-secondary transition-colors ${
+                rightOpen
+                  ? "border-hairline bg-elevated text-ink-primary"
+                  : "border-transparent hover:bg-elevated hover:text-ink-primary"
+              }`}
+            >
+              <PanelRight className="h-3.5 w-3.5" />
+            </button>
+          </>
+        )}
       </div>
     </header>
   );

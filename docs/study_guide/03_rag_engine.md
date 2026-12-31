@@ -21,7 +21,7 @@ Read `rag/` from schemas and splitting up through indexing, retrieval, and reran
 2. [rag/models.py](../../rag/models.py#L1-L80) — `DocumentChunk` (deterministic SHA-256 `chunk_id`) & `ScoredChunk`
 3. [rag/chunking.py](../../rag/chunking.py#L1-L253) — `RecursiveMarkdownChunker` heading-breadcrumb parser & splitter
 4. [rag/embeddings.py](../../rag/embeddings.py#L1-L124) — `CPUEmbeddingPipeline` (FastEmbed dense + BM25 sparse)
-5. [rag/vector_store.py](../../rag/vector_store.py#L1-L236) — `EphemeralVectorStore` per-session Qdrant lifecycle & telemetry
+5. [rag/vector_store.py](../../rag/vector_store.py#L1-L252) — `resolve_qdrant_mode` & `EphemeralVectorStore` per-session Qdrant lifecycle & telemetry
 6. [rag/hybrid_retriever.py](../../rag/hybrid_retriever.py#L1-L153) — `HybridRetriever` (`hybrid`, `dense_only`, `sparse_only`)
 7. [rag/reranker.py](../../rag/reranker.py#L1-L85) — `CrossEncoderReranker` sigmoid scoring & Top-4 narrowing
 
@@ -102,24 +102,25 @@ Provides strictly CPU-bound ONNX Runtime vectorization via FastEmbed so GPU VRAM
 
 ---
 
-### 4.4 [rag/vector_store.py](../../rag/vector_store.py) (236 lines)
+### 4.4 [rag/vector_store.py](../../rag/vector_store.py) (252 lines)
 
 Manages per-session Qdrant collections, hybrid point payloads, telemetry, and automated cleanup.
 
-- **Dual-Mode Connection** ([vector_store.py](../../rag/vector_store.py#L37-L66))
-  - Accepts `use_memory: bool = False`. When `False`, attempts `QdrantClient(host=host, port=port, timeout=5.0)` and catches connection/init exceptions by falling back to `QdrantClient(location=":memory:")` (`L55-L65`).
-- **Collection Naming & Schema** ([vector_store.py](../../rag/vector_store.py#L67-L112))
-  - `create_session_collection` (`L75-L101`): Reuses an existing collection matching `session_{session_id}` or `*_{session_id}` (`L67-L73`), otherwise creates `session_{int(time.time())}_{session_id}` (`L86`) with:
-    - Unnamed default dense vector: `size=384, distance=Distance.COSINE` (`L91-L94`).
-    - Named sparse vector `"bm25"`: `modifier=models.Modifier.IDF` (`L95-L99`), enabling Qdrant server-side IDF weighting.
-- **Batch Indexing & Telemetry (`add_documents`)** ([vector_store.py](../../rag/vector_store.py#L114-L195))
-  - Auto-creates the session collection if absent (`L133-L135`).
-  - Wraps `embed_chunks_dense(batch_texts)` inside `embedding_span(...)` and calls `record_embedding_batch(...)` (`L150-L155`) so Arize Phoenix captures vector metadata.
-  - **Point ID Trick (`L163`):** Computes `str(uuid.uuid5(uuid.NAMESPACE_DNS, f"{session_id}:{chunk.chunk_id}"))` because Qdrant rejects arbitrary 12-char hex strings as point IDs, while UUID5 preserves idempotent upserts across re-ingestion.
-  - Upserts both `""` dense vector and `"bm25"` `models.SparseVector` alongside full `DocumentChunk` payload fields (`L166-L192`).
-- **Lifecycle & Orphan Pruning** ([vector_store.py](../../rag/vector_store.py#L197-L236))
-  - `cleanup_stale_collections(max_age_minutes=60)` (`L204-L227`) parses the Unix timestamp directly from `^session_(\d+)_(.+)$` (`L215`) to purge crashed/abandoned runs.
-  - `@contextmanager session(session_id)` (`L229-L236`) guarantees teardown via `try ... finally`.
+- **Dual-Mode Connection (`QDRANT_MODE`)** ([vector_store.py](../../rag/vector_store.py#L22-L79))
+  - `resolve_qdrant_mode()` (`L22-L29`) reads `QDRANT_MODE` and defaults to `"memory"` (accepting `"server"` / `"docker"` / `"remote"` for server mode).
+  - `EphemeralVectorStore.__init__` (`L46-L79`) accepts `use_memory: bool | None = None`. When `None`, it resolves via `resolve_qdrant_mode() == "memory"`. In `"memory"` mode it initializes `QdrantClient(location=":memory:")`; in `"server"` mode it connects to `QDRANT_HOST`:`QDRANT_PORT` (`L65-L79`) and falls back to `:memory:` if unreachable.
+- **Collection Naming & Schema** ([vector_store.py](../../rag/vector_store.py#L81-L126))
+  - `create_session_collection` (`L89-L115`): Reuses an existing collection matching `session_{session_id}` or `*_{session_id}` (`L81-L87`), otherwise creates `session_{int(time.time())}_{session_id}` (`L100`) with:
+    - Unnamed default dense vector: `size=384, distance=Distance.COSINE` (`L105-L108`).
+    - Named sparse vector `"bm25"`: `modifier=models.Modifier.IDF` (`L109-L113`), enabling Qdrant server-side IDF weighting.
+- **Batch Indexing & Telemetry (`add_documents`)** ([vector_store.py](../../rag/vector_store.py#L128-L210))
+  - Auto-creates the session collection if absent (`L147-L149`).
+  - Wraps `embed_chunks_dense(batch_texts)` inside `embedding_span(...)` and calls `record_embedding_batch(...)` (`L164-L169`) so Arize Phoenix captures vector metadata.
+  - **Point ID Trick (`L177`):** Computes `str(uuid.uuid5(uuid.NAMESPACE_DNS, f"{session_id}:{chunk.chunk_id}"))` because Qdrant rejects arbitrary 12-char hex strings as point IDs, while UUID5 preserves idempotent upserts across re-ingestion.
+  - Upserts both `""` dense vector and `"bm25"` `models.SparseVector` alongside full `DocumentChunk` payload fields (`L180-L207`).
+- **Lifecycle & Orphan Pruning** ([vector_store.py](../../rag/vector_store.py#L212-L252))
+  - `cleanup_stale_collections(max_age_minutes=60)` (`L219-L242`) parses the Unix timestamp directly from `^session_(\d+)_(.+)$` (`L230`) to purge crashed/abandoned runs.
+  - `@contextmanager session(session_id)` (`L244-L252`) guarantees teardown via `try ... finally`.
 
 ---
 

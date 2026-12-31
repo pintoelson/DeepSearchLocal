@@ -1,7 +1,7 @@
 "use client";
 
 import type { RefObject } from "react";
-import { ArrowUp, Cpu, SlidersHorizontal, Square } from "lucide-react";
+import { ArrowUp, Brain, Cpu, SlidersHorizontal, Square } from "lucide-react";
 import type { ProviderConfig } from "@/lib/types";
 
 interface ComposerBarProps {
@@ -95,6 +95,26 @@ export function ComposerBar({
                 {devMode
                   ? `${providerConfig.provider} / ${providerConfig.model}`
                   : formatCustomerModelLabel(providerConfig)}
+              </span>
+            </button>
+
+            {/* Thinking Level Indicator Pill */}
+            <button
+              type="button"
+              onClick={onOpenProviderModal}
+              disabled={isStreaming}
+              className={`inline-flex h-6 items-center gap-1 rounded border border-hairline bg-rail px-2 text-[11px] transition-colors hover:border-accent/50 hover:text-ink-primary disabled:opacity-50 ${
+                (providerConfig.thinkingLevel ?? "off") !== "off"
+                  ? "border-accent/40 text-accent"
+                  : "text-ink-secondary"
+              } ${devMode ? "font-mono" : ""}`}
+              title="Configure model thinking / reasoning level"
+            >
+              <Brain className="h-3 w-3" />
+              <span>
+                Think:{" "}
+                {(providerConfig.thinkingLevel ?? "off").charAt(0).toUpperCase() +
+                  (providerConfig.thinkingLevel ?? "off").slice(1)}
               </span>
             </button>
 

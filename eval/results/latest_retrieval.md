@@ -1,27 +1,28 @@
 # Retrieval Mode Comparative Benchmark Report
 
-**Generated on:** 20261118_144657
+**Generated on:** 20261229_192802
 
 ## 1. Overall Performance Comparison
 
 | Retrieval Mode | MRR | Hit Rate@1 | Hit Rate@5 | Recall@5 | Precision@5 | NDCG@5 | NDCG@10 | Mean Latency | P95 Latency |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **dense_only** | 0.9514 | 0.9167 | 1.0000 | 1.0000 | 0.2333 | 0.9482 | 0.9482 | 5.95 ms | 7.05 ms |
-| **sparse_only** | 0.9792 | 0.9583 | 1.0000 | 0.9792 | 0.2250 | 0.9701 | 0.9742 | 0.45 ms | 0.53 ms |
-| **hybrid_rrf** | 1.0000 | 1.0000 | 1.0000 | 1.0000 | 0.2333 | 0.9788 | 0.9788 | 7.35 ms | 8.55 ms |
-| **hybrid_rrf_reranked** | 1.0000 | 1.0000 | 1.0000 | 0.9792 | 0.2250 | 0.9905 | 0.9945 | 1228.21 ms | 1234.26 ms |
+| **dense_only** | 0.9200 | 0.8833 | 0.9833 | 0.9111 | 0.3100 | 0.8982 | 0.9139 | 6.76 ms | 8.55 ms |
+| **sparse_only** | 0.9750 | 0.9500 | 1.0000 | 0.9403 | 0.3233 | 0.9544 | 0.9659 | 1.79 ms | 2.0 ms |
+| **hybrid_rrf** | 0.9611 | 0.9333 | 1.0000 | 0.9486 | 0.3267 | 0.9411 | 0.9561 | 10.14 ms | 12.48 ms |
+| **hybrid_rrf_reranked** | 1.0000 | 1.0000 | 1.0000 | 0.9611 | 0.3367 | 0.9749 | 0.9846 | 1443.85 ms | 1626.62 ms |
 
 ## 2. Category-Level Performance (MRR / NDCG@5)
 
 | Category | Dense Only | Sparse Only | Hybrid RRF | Hybrid + Reranker |
 | :--- | :--- | :--- | :--- | :--- |
-| **Conceptual** | 0.854 / 0.870 | 0.938 / 0.936 | 1.000 / 0.962 | 1.000 / 0.971 |
-| **Lexical** | 1.000 / 1.000 | 1.000 / 1.000 | 1.000 / 1.000 | 1.000 / 1.000 |
-| **Mixed** | 1.000 / 0.975 | 1.000 / 0.975 | 1.000 / 0.975 | 1.000 / 1.000 |
+| **Conceptual** | 0.927 / 0.907 | 0.938 / 0.903 | 0.958 / 0.940 | 1.000 / 0.971 |
+| **Lexical** | 0.906 / 0.904 | 1.000 / 0.996 | 0.969 / 0.973 | 1.000 / 0.998 |
+| **Mixed** | 1.000 / 0.984 | 1.000 / 1.000 | 1.000 / 0.987 | 1.000 / 0.996 |
+| **Multi_aspect** | 0.822 / 0.765 | 0.958 / 0.907 | 0.903 / 0.838 | 1.000 / 0.923 |
 
 ## 3. Key Empirical Findings
 
-1. **Exact Lexical Precision:** Sparse BM25 dominates on specific acronyms and silicon die model numbers, whereas Dense-only exhibits semantic drift.
-2. **Conceptual Breadth:** Dense retrieval captures synonyms and conceptual queries where exact keyword matching fails completely.
-3. **Consensus via RRF:** Hybrid RRF combines the strengths of both modalities, raising overall MRR and Recall@5 without requiring fragile score thresholding.
-4. **Cross-Encoder Precision:** Stage 2 Cross-Encoder reranking significantly boosts top-1 and top-3 precision, providing filtered citational context optimal for small 3B models.
+1. **Dense vs. Sparse Modality Tradeoff:** Sparse BM25 achieves MRR `0.9750` (Lexical MRR `1.000`) vs. Dense-only MRR `0.9200` (Lexical MRR `0.906`), confirming that exact identifiers and formulas suffer semantic drift under dense-only retrieval.
+2. **Hybrid RRF Recall & Speed:** Hybrid RRF raises Recall@5 to `0.9486` (vs. `0.9111` dense-only) at `10.14 ms` mean latency without requiring score calibration.
+3. **Cross-Encoder Reranking Gain vs. Latency Cost:** Stage-2 Cross-Encoder reranking improves MRR (`0.9611` → `1.0000`), Hit Rate@1 (`0.9333` → `1.0000`), and NDCG@5 (`0.9411` → `0.9749`), at a mean latency of `1443.85 ms`.
+4. **Hardest Query Category:** `multi_aspect` remains the most challenging category (Reranked NDCG@5 `0.923`), highlighting the difficulty of capturing all supporting chunks across multi-document synthesis queries.

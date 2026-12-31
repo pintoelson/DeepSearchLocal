@@ -84,6 +84,7 @@ export default function WorkbenchPage() {
     provider: "ollama",
     model: "deepsearch-3b:latest",
     baseUrl: "http://localhost:11434",
+    thinkingLevel: "off",
   });
 
   // Sessions & Active Research State
@@ -141,12 +142,17 @@ export default function WorkbenchPage() {
         restored = null;
       }
       if (restored?.model) {
-        setProviderConfig(restored);
+        setProviderConfig({
+          ...restored,
+          thinkingLevel:
+            restored.thinkingLevel ?? modelsData.default_thinking_level ?? "off",
+        });
       } else {
         setProviderConfig({
           provider: modelsData.default_provider,
           model: modelsData.default_model,
           baseUrl: modelsData.ollama_base_url,
+          thinkingLevel: modelsData.default_thinking_level ?? "off",
         });
       }
     } catch {
@@ -247,6 +253,7 @@ export default function WorkbenchPage() {
         // Ignore storage errors
       }
       if (!next) {
+        setRightOpen(false);
         setInspectorTab((tab) => (tab === "logs" ? "sources" : tab));
       }
       return next;
@@ -275,8 +282,10 @@ export default function WorkbenchPage() {
         e.preventDefault();
         setLeftOpen((prev) => !prev);
       } else if (e.key.toLowerCase() === "j") {
-        e.preventDefault();
-        setRightOpen((prev) => !prev);
+        if (devMode) {
+          e.preventDefault();
+          setRightOpen((prev) => !prev);
+        }
       } else if (e.key.toLowerCase() === "k") {
         e.preventDefault();
         composerRef.current?.focus();
@@ -284,7 +293,7 @@ export default function WorkbenchPage() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [toggleDevMode]);
+  }, [toggleDevMode, devMode]);
 
   const handleSaveProviderConfig = (next: ProviderConfig) => {
     setProviderConfig(next);
@@ -294,6 +303,7 @@ export default function WorkbenchPage() {
         model: next.model,
         baseUrl: next.baseUrl,
         rememberKeyLocally: next.rememberKeyLocally,
+        thinkingLevel: next.thinkingLevel ?? "off",
         ...(next.rememberKeyLocally && next.apiKey ? { apiKey: next.apiKey } : {}),
       };
       window.localStorage.setItem(PROVIDER_STORAGE_KEY, JSON.stringify(toPersist));
@@ -418,7 +428,9 @@ export default function WorkbenchPage() {
     resetWorkbenchForRun(targetTopic);
     setPrompt("");
     setIsStreaming(true);
-    setRightOpen(true);
+    if (devMode) {
+      setRightOpen(true);
+    }
     runStartTimeRef.current = Date.now();
     setElapsedSeconds(0);
 
@@ -532,6 +544,7 @@ export default function WorkbenchPage() {
   };
 
   const handleInspectSource = (citationId: string) => {
+    if (!devMode) return;
     setHighlightedCitation(citationId);
     setRightOpen(true);
     setInspectorTab("sources");
@@ -664,7 +677,7 @@ export default function WorkbenchPage() {
           />
         </main>
 
-        {rightOpen && (
+        {devMode && rightOpen && (
           <AgentInspector
             steps={steps}
             iteration={iteration}

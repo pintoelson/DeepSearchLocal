@@ -269,6 +269,8 @@ export function StatusBar({
               {providerConfig.provider}/{providerConfig.model}
             </span>
             <span>·</span>
+            <span>think:{providerConfig.thinkingLevel ?? "off"}</span>
+            <span>·</span>
             <span>{iterationLabel}</span>
             <span>·</span>
           </>

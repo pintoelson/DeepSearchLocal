@@ -333,28 +333,28 @@ FastEmbed runs exclusively via the ONNX CPU Execution Provider. It cannot touch 
 ## 9. Configurable Dual-Mode: Docker `localhost:6333` vs. `:memory:` Fallback
 
 ### What is Dual-Mode?
-DeepSearch-Local's `EphemeralVectorStore` supports two operating modes under the same Python interface:
+DeepSearch-Local's `EphemeralVectorStore` supports two operating modes under the same Python interface, controlled by `QDRANT_MODE` (default: `memory`):
 
 ```mermaid
 flowchart TD
     App[EphemeralVectorStore Client]
     
-    App -->|Production Mode: host='localhost', port=6333| DockerQdrant[(Docker Container: deepsearch-qdrant\nPorts 6333/6334\nStorage: ./data/qdrant_storage)]
-    App -->|Testing / CI Mode: location=':memory:'| MemoryQdrant[(In-Memory Embedded Qdrant\nZero network, Zero Docker\nScoped to test process)]
+    App -->|Default: QDRANT_MODE=memory| MemoryQdrant[(In-Memory Qdrant\nZero network, Zero Docker\nScoped to process)]
+    App -->|Optional: QDRANT_MODE=server| DockerQdrant[(Docker Container: deepsearch-qdrant\nPorts 6333/6334\nStorage: ./data/qdrant_storage)]
 ```
 
-### 1. Production Mode (`http://localhost:6333`) with Graceful Fallback
-- **How it works:** Connects to the standalone Qdrant server running inside Docker (specified in `docker-compose.yml`). If Qdrant at `host:port` is unreachable during initialization, `EphemeralVectorStore` automatically logs a warning and falls back to `:memory:` mode (`self.use_memory = True`).
-- **Storage:** Persisted in `./data/qdrant_storage` with Write-Ahead Logging (WAL) and memory-mapped files.
-- **Benefits:** Maximum multi-threaded throughput, isolated process boundary, robust gRPC/REST APIs, and live inspection via Qdrant Web UI at `http://localhost:6333/dashboard`.
-
-### 2. In-Memory Mode (`location=":memory:"`)
-- **How it works:** Uses Qdrant's embedded Rust core running directly inside the Python process memory space.
-- **Storage:** Ephemeral RAM. All collections and vectors are wiped clean when the Python process or test terminates.
+### 1. In-Memory Mode (`QDRANT_MODE=memory`, default)
+- **How it works:** Uses `QdrantClient(location=":memory:")` directly inside the Python process memory space.
+- **Storage:** Ephemeral RAM. All collections and vectors are wiped clean when the Python process or session terminates.
 - **Benefits:**
-  - **Zero External Dependencies:** Unit tests run in CI/CD environments where Docker is not installed or permissions are restricted.
+  - **Zero External Dependencies:** Runs out of the box without Docker installed or daemon permissions.
   - **Zero Port Collisions:** Multiple test suites or parallel workers can run concurrently without port `6333` conflicts.
-  - **Sub-millisecond Spindown:** Instant collection creation and teardown for rapid local test loops.
+  - **Sub-millisecond Spindown:** Instant collection creation and teardown for rapid local research & test loops.
+
+### 2. Server Mode (`QDRANT_MODE=server`, optional)
+- **How it works:** Connects to the standalone Qdrant server running inside Docker (`docker-compose.yml`) at `QDRANT_HOST`:`QDRANT_PORT`. If Qdrant is unreachable during initialization, `EphemeralVectorStore` automatically logs a warning and falls back to `:memory:` mode (`self.use_memory = True`).
+- **Storage:** Persisted in `./data/qdrant_storage` with Write-Ahead Logging (WAL) and memory-mapped files.
+- **Benefits:** Useful for large persistent corpora, isolated process boundaries, gRPC, and live inspection via Qdrant Web UI at `http://localhost:6333/dashboard`.
 
 ---
 

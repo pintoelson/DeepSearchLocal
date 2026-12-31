@@ -21,6 +21,7 @@ from api.routes.research import router as research_router
 from api.routes.services import router as services_router
 from api.routes.sessions import router as sessions_router
 from api.service_manager import ServiceName, get_service_manager
+from rag.vector_store import resolve_qdrant_mode
 from telemetry.manager import get_telemetry_manager
 
 
@@ -96,17 +97,31 @@ def create_app() -> FastAPI:
     async def health_check() -> dict[str, Any]:
         ollama_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
         qdrant_url = os.getenv("QDRANT_URL", "http://localhost:6333")
+        qdrant_mode = resolve_qdrant_mode()
         telemetry = get_telemetry_manager()
 
         ollama_check = _probe_service(ollama_url, "/")
-        qdrant_check = _probe_service(qdrant_url, "/healthz")
         phoenix_check = _probe_service(telemetry.base_url, "/")
 
-        ollama_status, qdrant_status, phoenix_probe = await asyncio.gather(
-            ollama_check,
-            qdrant_check,
-            phoenix_check,
-        )
+        if qdrant_mode == "memory":
+            ollama_status, phoenix_probe = await asyncio.gather(
+                ollama_check,
+                phoenix_check,
+            )
+            qdrant_payload: dict[str, Any] = {
+                "status": "online",
+                "url": "memory://",
+                "mode": "memory",
+            }
+        else:
+            qdrant_check = _probe_service(qdrant_url, "/healthz")
+            ollama_status, qdrant_status, phoenix_probe = await asyncio.gather(
+                ollama_check,
+                qdrant_check,
+                phoenix_check,
+            )
+            qdrant_payload = _merge_service_status(qdrant_status, "qdrant")
+            qdrant_payload["mode"] = "server"
         phoenix_runtime = get_service_manager().get_state("phoenix")
         phoenix_reachable = phoenix_probe.get("status") == "online"
 
@@ -139,7 +154,7 @@ def create_app() -> FastAPI:
             "service": "deepsearch-local-api",
             "dependencies": {
                 "ollama": _merge_service_status(ollama_status, "ollama"),
-                "qdrant": _merge_service_status(qdrant_status, "qdrant"),
+                "qdrant": qdrant_payload,
                 "telemetry": phoenix_payload,
             },
         }

@@ -93,7 +93,7 @@ def test_run_retrieval_benchmark_integration(tmp_path):
     assert "hybrid_rrf_reranked" in mode_names
 
     for r in results:
-        assert r["query_count"] == 24
+        assert r["query_count"] == 60
         assert "mrr" in r["overall_metrics"]
         assert "hit_rate@5" in r["overall_metrics"]
         assert r["latency"]["mean_ms"] > 0

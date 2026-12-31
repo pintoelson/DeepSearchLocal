@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 from typing import Any
 
 import httpx
 from fastapi import APIRouter
+
+from agent.llm import AgentLLM, resolve_thinking_level
 
 router = APIRouter(prefix="/api/models", tags=["models"])
 
@@ -34,6 +37,44 @@ async def fetch_ollama_models(ollama_base_url: str) -> tuple[str, list[str]]:
         return "offline", []
 
 
+async def fetch_ollama_model_capabilities(
+    ollama_base_url: str, models: list[str]
+) -> dict[str, bool]:
+    """Probe Ollama /api/show concurrently to determine which models support thinking."""
+    if not models:
+        return {}
+
+    target = f"{ollama_base_url.rstrip('/')}/api/show"
+    results: dict[str, bool] = {}
+
+    async def _probe(client: httpx.AsyncClient, model_name: str) -> None:
+        try:
+            resp = await client.post(target, json={"model": model_name})
+            resp.raise_for_status()
+            data = resp.json()
+            if isinstance(data, dict):
+                caps = AgentLLM._parse_ollama_capabilities(data)
+                if caps is not None:
+                    results[model_name] = "thinking" in caps
+                    AgentLLM._ollama_capabilities_cache[
+                        (ollama_base_url.rstrip("/"), model_name)
+                    ] = caps
+                ctx_len = AgentLLM._parse_ollama_context_length(data)
+                if ctx_len is not None:
+                    AgentLLM._context_length_cache[
+                        (ollama_base_url.rstrip("/"), model_name)
+                    ] = ctx_len
+        except Exception:  # noqa: BLE001
+            pass
+
+    try:
+        async with httpx.AsyncClient(timeout=1.5) as client:
+            await asyncio.gather(*(_probe(client, m) for m in models[:20]))
+    except Exception:  # noqa: BLE001
+        pass
+    return results
+
+
 @router.get("")
 async def list_models_and_providers() -> dict[str, Any]:
     """Return default model config, locally installed Ollama models, and optional cloud presets."""
@@ -43,13 +84,23 @@ async def list_models_and_providers() -> dict[str, Any]:
     vllm_base_url = os.getenv("VLLM_BASE_URL", "http://localhost:8000/v1").strip()
 
     ollama_status, ollama_models = await fetch_ollama_models(ollama_base_url)
+    ollama_thinking_support = (
+        await fetch_ollama_model_capabilities(ollama_base_url, ollama_models)
+        if ollama_status == "online" and ollama_models
+        else {}
+    )
+    default_thinking_level = resolve_thinking_level(
+        provider=default_provider, model=default_model
+    )
 
     return {
         "default_provider": default_provider,
         "default_model": default_model,
+        "default_thinking_level": default_thinking_level,
         "ollama_status": ollama_status,
         "ollama_base_url": ollama_base_url,
         "ollama_models": ollama_models,
+        "ollama_thinking_support": ollama_thinking_support,
         "providers": [
             {
                 "id": "ollama",

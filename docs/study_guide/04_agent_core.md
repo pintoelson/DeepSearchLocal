@@ -75,36 +75,39 @@ Constructs and compiles the LangGraph cyclic `StateGraph`.
 
 ---
 
-### 4.3 [agent/llm.py](../../agent/llm.py) (573 lines)
+### 4.3 [agent/llm.py](../../agent/llm.py) (697 lines)
 
-Provides async context propagation for SSE streaming, resilient JSON extraction, multi-provider HTTP transport, and mock implementations.
+Provides async context propagation for SSE streaming, resilient JSON extraction, multi-provider HTTP transport, unified thinking-level control, and mock implementations.
 
-- **Async ContextVars for Out-of-Band Streaming** ([llm.py](../../agent/llm.py#L24-L89))
-  - `StreamContext` (`L25-L31`): Frozen dataclass `(node, section, iteration, is_revision)` stored in `_stream_context_var` (`L34-L36`) and read via `get_stream_context()` (`L42-L44`).
-  - `stream_context(...)` (`L48-L67`) & `progress_callback_context(...)` (`L71-L77`): `contextvars.ContextVar` scopes ensure tokens emitted inside `AgentLLM.agenerate` know which node/section/revision pass triggered them without polluting `BaseAgentLLM.agenerate` method signatures!
-  - `emit_progress(payload)` (`L80-L89`) & `_invoke_token_callback(cb, token)` (`L112-L119`): Cleanly handle both sync and `async def` callbacks (or functions returning awaitables).
+- **Thinking Level Resolution** ([llm.py](../../agent/llm.py#L24-L82))
+  - `_normalize_thinking_level(value)` (`L39-L50`) & `resolve_thinking_level(explicit, provider, model)` (`L53-L82`): Unifies thinking/reasoning control across providers via `THINKING_LEVEL` (`off|low|medium|high`, defaulting to `off`, or `low` for `gpt-oss*`), with legacy fallbacks to `OLLAMA_DISABLE_THINKING` and `OPENAI_REASONING_EFFORT`.
 
-- **URL Normalization Helpers** ([llm.py](../../agent/llm.py#L92-L109))
-  - `_resolve_openai_chat_url(base_url)` (`L92-L99`): Matches `r"/v\d+(beta)?(/|$)"` (`L97`) so Gemini's `/v1beta/openai` or RWTH-GPT's `/api/v1` receives `/chat/completions` directly without accidentally appending a duplicate `/v1`.
-  - `_resolve_anthropic_messages_url(base_url)` (`L102-L109`): Ensures `/v1/messages` without double-appending `/v1` or `/messages`.
+- **Async ContextVars for Out-of-Band Streaming** ([llm.py](../../agent/llm.py#L85-L149))
+  - `StreamContext` (`L85-L92`): Frozen dataclass `(node, section, iteration, is_revision)` stored in `_stream_context_var` (`L95-L97`) and read via `get_stream_context()` (`L102-L104`).
+  - `stream_context(...)` (`L108-L127`) & `progress_callback_context(...)` (`L131-L137`): `contextvars.ContextVar` scopes ensure tokens emitted inside `AgentLLM.agenerate` know which node/section/revision pass triggered them without polluting `BaseAgentLLM.agenerate` method signatures!
+  - `emit_progress(payload)` (`L140-L149`) & `_invoke_token_callback(cb, token)` (`L172-L179`): Cleanly handle both sync and `async def` callbacks (or functions returning awaitables).
 
-- **`StructuredOutputParser.extract_json(raw_text)`** ([llm.py](../../agent/llm.py#L122-L181))
+- **URL Normalization Helpers** ([llm.py](../../agent/llm.py#L152-L169))
+  - `_resolve_openai_chat_url(base_url)` (`L152-L159`): Matches `r"/v\d+(beta)?(/|$)"` (`L157`) so Gemini's `/v1beta/openai` or RWTH-GPT's `/api/v1` receives `/chat/completions` directly without accidentally appending a duplicate `/v1`.
+  - `_resolve_anthropic_messages_url(base_url)` (`L162-L169`): Ensures `/v1/messages` without double-appending `/v1` or `/messages`.
+
+- **`StructuredOutputParser.extract_json(raw_text)`** ([llm.py](../../agent/llm.py#L182-L241))
   - Three-stage JSON recovery for small SLMs:
-    1. Direct `json.loads(text)` (`L137-L140`).
-    2. Regex extraction inside `` ```json ... ``` `` or `` ``` ... ``` `` fences (`L143-L149`); if fence body still fails `json.loads`, assigns `text = candidate` and falls through to stage 3.
-    3. Outermost `{...}` or `[...]` slice (`L152-L179`)—choosing whichever delimiter opens earlier—plus trailing-comma cleanup via `re.sub(r",\s*([}\]])", r"\1", candidate)` (`L163`, `L175`).
+    1. Direct `json.loads(text)` (`L197-L200`).
+    2. Regex extraction inside `` ```json ... ``` `` or `` ``` ... ``` `` fences (`L203-L209`); if fence body still fails `json.loads`, assigns `text = candidate` and falls through to stage 3.
+    3. Outermost `{...}` or `[...]` slice (`L212-L239`)—choosing whichever delimiter opens earlier—plus trailing-comma cleanup via `re.sub(r",\s*([}\]])", r"\1", candidate)` (`L223`, `L235`).
 
-- **`BaseAgentLLM` & `AgentLLM`** ([llm.py](../../agent/llm.py#L184-L521))
-  - `BaseAgentLLM.generate` (`L200-L211`): Synchronous convenience wrapper using `asyncio.run(...)` (only safe outside an active asyncio event loop).
-  - `AgentLLM.__init__` (`L220-L250`): Resolves timeouts (`OLLAMA_TIMEOUT` env default `120.0`s for `ollama`, `60.0`s otherwise) and default base URLs (`11434` for Ollama, `api.anthropic.com` for Anthropic, `api.openai.com/v1` otherwise).
-  - **Context Probing & Class Cache (`L217-L295`):** `get_context_length()` queries Ollama `POST /api/show` (5s max timeout), preferring explicit `num_ctx <N>` in `parameters` (`L255-L261`) before falling back to `model_info["*.context_length"]` (`L263-L267`), and caches results in class-level `_context_length_cache[(base_url, model)]` (`L218`).
-  - **Provider Dispatch Inside `agenerate` (`L296-L521`):**
-    - Wraps the entire call in `with llm_span(...) as span:` and calls `record_llm_result(...)` at `L514-L520` so Arize Phoenix gets prompt/completion/total token metrics across all providers.
-    - **Ollama (`L320-L374`):** Reads cached `num_ctx`; if `cached_ctx > 4096`, passes `options.num_ctx = min(cached_ctx, 32768)` (`L333-L335`). For `qwen3.5*` models, injects `"think": False` unless `OLLAMA_DISABLE_THINKING` is false (`L336-L340`), preventing hidden reasoning tokens from corrupting JSON or exhausting `num_predict`. Uses `...get("content") or ""` (`L347`) to guard against `null` content, and parses NDJSON lines when streaming.
-    - **Anthropic (`L375-L443`):** Extracts `role == "system"` messages into top-level `"system"` string (`L378-L392`), attaches `anthropic-version: 2023-06-01` and `x-api-key`, and handles SSE `message_start`, `message_delta`, and `content_block_delta` (`text_delta`) events.
-    - **OpenAI-compatible (`L445-L512`):** Covers OpenAI, OpenRouter, vLLM, Gemini OpenAI endpoint, and RWTH-GPT; for `gpt-oss*` / `openai-gpt-oss*` reasoning models (`L449-L464`), raises `max_tokens` to at least `3000` and sets `reasoning_effort` (`OPENAI_REASONING_EFFORT`, default `"low"`) so reasoning tokens do not starve final output (`content or ""` at `L479`). Sets `stream_options: {"include_usage": True}` when streaming (`L465-L466`) and parses `data: ...` lines until `[DONE]`.
+- **`BaseAgentLLM` & `AgentLLM`** ([llm.py](../../agent/llm.py#L244-L645))
+  - `BaseAgentLLM.generate` (`L260-L271`): Synchronous convenience wrapper using `asyncio.run(...)` (only safe outside an active asyncio event loop).
+  - `AgentLLM.__init__` (`L282-L322`): Resolves `thinking_level` (`resolve_thinking_level`), timeouts (`OLLAMA_TIMEOUT` env default `120.0`s for `ollama`, `60.0`s otherwise), and default base URLs (`11434` for Ollama, `api.anthropic.com` for Anthropic, `api.openai.com/v1` otherwise).
+  - **Context & Capability Probing (`L277-L397`):** `_fetch_ollama_show()` (`L350-L371`) queries Ollama `POST /api/show` (5s max timeout) and populates class-level `_context_length_cache` (`L278`, preferring explicit `num_ctx <N>` in `parameters` at `L324-L331` over `model_info["*.context_length"]` at `L333-L337`) and `_ollama_capabilities_cache` (`L279`, parsing `"capabilities"` via `_parse_ollama_capabilities` at `L343-L348`). `get_context_length()` (`L373-L383`) and `_supports_ollama_thinking()` (`L385-L397`) read from these caches.
+  - **Provider Dispatch Inside `agenerate` (`L399-L645`):**
+    - Wraps the entire call in `with llm_span(...) as span:` and calls `record_llm_result(...)` at `L638-L644` so Arize Phoenix gets prompt/completion/total token metrics across all providers.
+    - **Ollama (`L423-L492`):** Reads cached `num_ctx`; if `cached_ctx > 4096`, passes `options.num_ctx = min(cached_ctx, 32768)` (`L436-L438`). Probes `_supports_ollama_thinking()` (falling back to `_KNOWN_THINKING_MODEL_PREFIXES` if unknown) and sets `payload["think"]` (`False` when `thinking_level == "off"`, level string for `gpt-oss*`, or `True` otherwise) (`L440-L449`), with a 1-time HTTP 400 retry without `"think"` (`L455-L458`). Uses `...get("content") or ""` (`L461`) to guard against `null` content, and parses NDJSON lines when streaming.
+    - **Anthropic (`L494-L562`):** Extracts `role == "system"` messages into top-level `"system"` string (`L497-L511`), attaches `anthropic-version: 2023-06-01` and `x-api-key`, and handles SSE `message_start`, `message_delta`, and `content_block_delta` (`text_delta`) events.
+    - **OpenAI-compatible (`L564-L636`):** Covers OpenAI, OpenRouter, vLLM, Gemini OpenAI endpoint, and RWTH-GPT; raises `max_tokens` to at least `3000` for `gpt-oss*` or when `thinking_level != "off"` (`L568-L571`), maps `thinking_level` to `reasoning_effort` (`L582-L586`), and strips/caches unsupported `reasoning_effort` on a 1-time HTTP 400 retry (`L595-L600`). Sets `stream_options: {"include_usage": True}` when streaming (`L587-L588`) and parses `data: ...` lines until `[DONE]`.
 
-- **Test Doubles (`MockAgentLLM`, `StreamingMockAgentLLM`)** ([llm.py](../../agent/llm.py#L524-L573))
+- **Test Doubles (`MockAgentLLM`, `StreamingMockAgentLLM`)** ([llm.py](../../agent/llm.py#L648-L697))
   - Record `call_history` and support dynamic `custom_handler(messages)`. `StreamingMockAgentLLM` splits the response by `" "` and emits word chunks through `token_callback`.
 
 ---
@@ -128,7 +131,7 @@ Prompt engineering explicitly hardened against 3B SLM failure modes (citation ha
 ## 5. AI Tutor Kit
 
 ### Copy-Paste Tutor Prompt
-> Let's study **Chapter 04 (LangGraph Core, `AgentLLM`, and Prompts)** in `DeepSearchLocal`. Read `agent/state.py`, `agent/graph.py`, `agent/llm.py`, and `agent/prompts/`. Walk me through: (1) how `ResearchState` reducers (`merge_url_sets`, `merge_section_contexts`) interact with `should_continue_research` and `max_iterations`, (2) how `contextvars` (`StreamContext`, `_progress_callback_var`) let `synthesis_loop` tag streamed tokens without changing `BaseAgentLLM.agenerate`, and (3) every provider branch in `AgentLLM.agenerate` (especially Ollama `num_ctx` caching and `qwen3.5` `think: False`). Quiz me on 3 edge cases afterwards.
+> Let's study **Chapter 04 (LangGraph Core, `AgentLLM`, and Prompts)** in `DeepSearchLocal`. Read `agent/state.py`, `agent/graph.py`, `agent/llm.py`, and `agent/prompts/`. Walk me through: (1) how `ResearchState` reducers (`merge_url_sets`, `merge_section_contexts`) interact with `should_continue_research` and `max_iterations`, (2) how `contextvars` (`StreamContext`, `_progress_callback_var`) let `synthesis_loop` tag streamed tokens without changing `BaseAgentLLM.agenerate`, and (3) every provider branch in `AgentLLM.agenerate` (especially Ollama `/api/show` probing for `num_ctx` and `capabilities`, plus `THINKING_LEVEL` mapping). Quiz me on 3 edge cases afterwards.
 
 ### Self-Check Questions
 
@@ -144,8 +147,8 @@ Prompt engineering explicitly hardened against 3B SLM failure modes (citation ha
    Twice (initial pass at <code>iteration_count=0</code>, plus 1 revision pass at <code>iteration_count=1</code>). After pass 0, <code>reflection_node</code> increments <code>iteration_count</code> to <code>1</code>; <code>should_continue_research</code> checks <code>1 <= 1</code> (True) and loops once; on the second reflection pass, <code>1 >= 1</code> skips the LLM audit and routes to <code>compiler</code>.
    </details>
 
-3. **Why does `AgentLLM` set `"think": False` for `qwen3.5*` models on Ollama, and how does `compute_reflect_batch_chars` use `get_context_length()`?**
+3. **Why does `AgentLLM` probe Ollama `/api/show` for `"thinking"` capability before setting `"think": False`, and how does `compute_reflect_batch_chars` use `get_context_length()`?**
    <details>
    <summary>Answer</summary>
-   Disabling thinking mode prevents Qwen3.5 from spending the <code>num_predict</code> token budget on hidden chain-of-thought or emitting <code>&lt;think&gt;</code> text into JSON responses. Meanwhile, <code>get_context_length()</code> inspects Ollama's <code>/api/show</code> so <code>compute_reflect_batch_chars</code> scales reflection batch sizes safely between <code>8,000</code> and <code>40,000</code> chars.
+   Sending <code>"think": False</code> to non-thinking Ollama models can cause HTTP 400 errors, so <code>_supports_ollama_thinking()</code> caches <code>capabilities</code> from <code>/api/show</code> and only sends <code>think</code> for thinking-capable models (defaulting to <code>THINKING_LEVEL=off</code> so hidden chain-of-thought doesn't exhaust <code>num_predict</code> or corrupt JSON). Meanwhile, <code>get_context_length()</code> inspects Ollama's <code>/api/show</code> so <code>compute_reflect_batch_chars</code> scales reflection batch sizes safely between <code>8,000</code> and <code>40,000</code> chars.
    </details>

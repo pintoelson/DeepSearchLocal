@@ -242,3 +242,88 @@ async def test_agent_llm_openai_null_content_and_gpt_oss_reasoning_effort():
     sent_payload = mock_client.post.call_args.kwargs["json"]
     assert sent_payload["reasoning_effort"] == "low"
     assert sent_payload["max_tokens"] == 3000
+
+
+@pytest.mark.asyncio
+async def test_agent_llm_ollama_probing_generalizes_thinking_by_capabilities(monkeypatch):
+    AgentLLM._ollama_capabilities_cache.clear()
+    AgentLLM._context_length_cache.clear()
+    monkeypatch.setenv("THINKING_LEVEL", "off")
+
+    thinking_show = MagicMock()
+    thinking_show.raise_for_status = MagicMock()
+    thinking_show.json.return_value = {"capabilities": ["completion", "tools", "thinking"]}
+
+    plain_show = MagicMock()
+    plain_show.raise_for_status = MagicMock()
+    plain_show.json.return_value = {"capabilities": ["completion", "tools"]}
+
+    chat_resp = MagicMock()
+    chat_resp.status_code = 200
+    chat_resp.raise_for_status = MagicMock()
+    chat_resp.json.return_value = {"message": {"content": "ok"}}
+
+    mock_client = AsyncMock()
+    mock_client.post.side_effect = [thinking_show, chat_resp, plain_show, chat_resp]
+    mock_client.__aenter__.return_value = mock_client
+    mock_client.__aexit__.return_value = False
+
+    with patch("agent.llm.httpx.AsyncClient", return_value=mock_client):
+        await AgentLLM(model="custom-thinker:7b", provider="ollama").agenerate(
+            [{"role": "user", "content": "hi"}]
+        )
+        first_chat = mock_client.post.call_args_list[1].kwargs["json"]
+        assert first_chat["think"] is False
+
+        await AgentLLM(model="llama3.2:3b", provider="ollama").agenerate(
+            [{"role": "user", "content": "hi"}]
+        )
+        second_chat = mock_client.post.call_args_list[3].kwargs["json"]
+        assert "think" not in second_chat
+
+    # Explicit thinking_level="high" enables think=True for cached thinking-capable model
+    mock_client2 = AsyncMock()
+    mock_client2.post.return_value = chat_resp
+    mock_client2.__aenter__.return_value = mock_client2
+    mock_client2.__aexit__.return_value = False
+    with patch("agent.llm.httpx.AsyncClient", return_value=mock_client2):
+        await AgentLLM(
+            model="custom-thinker:7b", provider="ollama", thinking_level="high"
+        ).agenerate([{"role": "user", "content": "hi"}])
+        assert mock_client2.post.call_args.kwargs["json"]["think"] is True
+
+    AgentLLM._ollama_capabilities_cache.clear()
+
+
+@pytest.mark.asyncio
+async def test_agent_llm_openai_thinking_level_and_400_fallback(monkeypatch):
+    AgentLLM._openai_unsupported_reasoning_cache.clear()
+    monkeypatch.setenv("THINKING_LEVEL", "medium")
+
+    bad_resp = MagicMock()
+    bad_resp.status_code = 400
+    bad_resp.raise_for_status = MagicMock()
+
+    ok_resp = MagicMock()
+    ok_resp.status_code = 200
+    ok_resp.raise_for_status = MagicMock()
+    ok_resp.json.return_value = {
+        "choices": [{"message": {"role": "assistant", "content": "done"}}],
+        "usage": {"prompt_tokens": 5, "completion_tokens": 5, "total_tokens": 10},
+    }
+
+    mock_client = AsyncMock()
+    mock_client.post.side_effect = [bad_resp, ok_resp]
+    mock_client.__aenter__.return_value = mock_client
+    mock_client.__aexit__.return_value = False
+
+    with patch("agent.llm.httpx.AsyncClient", return_value=mock_client):
+        out = await AgentLLM(
+            model="strict-proxy-model", provider="openai", base_url="https://example.com/v1"
+        ).agenerate([{"role": "user", "content": "hi"}])
+
+    assert out == "done"
+    assert mock_client.post.call_count == 2
+    assert mock_client.post.call_args_list[0].kwargs["json"]["reasoning_effort"] == "medium"
+    assert "reasoning_effort" not in mock_client.post.call_args_list[1].kwargs["json"]
+    AgentLLM._openai_unsupported_reasoning_cache.clear()

@@ -5,7 +5,24 @@ import time
 import pytest
 
 from rag.chunking import RecursiveMarkdownChunker
-from rag.vector_store import EphemeralVectorStore
+from rag.vector_store import EphemeralVectorStore, resolve_qdrant_mode
+
+
+def test_resolve_qdrant_mode_defaults_to_memory(monkeypatch):
+    monkeypatch.delenv("QDRANT_MODE", raising=False)
+    assert resolve_qdrant_mode() == "memory"
+
+    monkeypatch.setenv("QDRANT_MODE", "server")
+    assert resolve_qdrant_mode() == "server"
+
+    monkeypatch.setenv("QDRANT_MODE", "invalid_value")
+    assert resolve_qdrant_mode() == "memory"
+
+
+def test_vector_store_uses_memory_mode_by_default(monkeypatch):
+    monkeypatch.delenv("QDRANT_MODE", raising=False)
+    store = EphemeralVectorStore()
+    assert store.use_memory is True
 
 
 @pytest.fixture

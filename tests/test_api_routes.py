@@ -23,8 +23,9 @@ from rag.models import DocumentChunk, ScoredChunk
 
 
 @pytest.mark.asyncio
-async def test_health_check_dependencies_online():
+async def test_health_check_dependencies_online(monkeypatch: pytest.MonkeyPatch):
     """Verify health check reports online when probe endpoints respond successfully."""
+    monkeypatch.setenv("QDRANT_MODE", "server")
     app = create_app()
 
     async def mock_probe(base_url: str, path: str = "/"):
@@ -41,11 +42,13 @@ async def test_health_check_dependencies_online():
             assert data["service"] == "deepsearch-local-api"
             assert data["dependencies"]["ollama"]["status"] == "online"
             assert data["dependencies"]["qdrant"]["status"] == "online"
+            assert data["dependencies"]["qdrant"]["mode"] == "server"
 
 
 @pytest.mark.asyncio
-async def test_health_check_dependencies_offline():
-    """Verify health check gracefully flags offline when probe connections fail."""
+async def test_health_check_dependencies_offline(monkeypatch: pytest.MonkeyPatch):
+    """Verify health check gracefully flags offline when probe connections fail in server mode."""
+    monkeypatch.setenv("QDRANT_MODE", "server")
     app = create_app()
 
     async def mock_probe_fail(base_url: str, path: str = "/"):
@@ -61,6 +64,27 @@ async def test_health_check_dependencies_offline():
             assert data["status"] == "ok"
             assert data["dependencies"]["ollama"]["status"] == "offline"
             assert data["dependencies"]["qdrant"]["status"] == "offline"
+
+
+@pytest.mark.asyncio
+async def test_health_check_qdrant_memory_mode_default(monkeypatch: pytest.MonkeyPatch):
+    """Verify health check reports Qdrant online in memory mode without probing :6333."""
+    monkeypatch.delenv("QDRANT_MODE", raising=False)
+    app = create_app()
+
+    async def mock_probe_fail(base_url: str, path: str = "/"):
+        return {"status": "offline", "url": base_url}
+
+    with patch("api.main._probe_service", side_effect=mock_probe_fail):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            response = await client.get("/health")
+            assert response.status_code == 200
+            data = response.json()
+            assert data["dependencies"]["qdrant"]["status"] == "online"
+            assert data["dependencies"]["qdrant"]["mode"] == "memory"
+            assert data["dependencies"]["qdrant"]["url"] == "memory://"
 
 
 @pytest.mark.asyncio
@@ -725,3 +749,28 @@ def test_apply_state_update_merges_section_contexts():
         {"section_contexts": {"1. Intro": [{"chunk_id": "c2", "raw_content": "Iter 1"}]}},
     )
     assert [c["chunk_id"] for c in state_data["section_contexts"]["1. Intro"]] == ["c2", "c1"]
+
+
+@pytest.mark.asyncio
+async def test_list_models_includes_thinking_level_and_ollama_capabilities(monkeypatch):
+    from api.routes.models import list_models_and_providers
+
+    monkeypatch.setenv("THINKING_LEVEL", "low")
+    with patch("api.routes.models.fetch_ollama_models", return_value=("online", ["qwen3.5:4b", "qwen2.5:3b"])), \
+         patch("api.routes.models.fetch_ollama_model_capabilities", return_value={"qwen3.5:4b": True, "qwen2.5:3b": False}):
+        result = await list_models_and_providers()
+
+    assert result["default_thinking_level"] == "low"
+    assert result["ollama_thinking_support"] == {"qwen3.5:4b": True, "qwen2.5:3b": False}
+
+
+def test_apply_request_llm_overrides_forwards_thinking_level():
+    from agent.llm import AgentLLM
+    from api.routes.research import ResearchRequest, _apply_request_llm_overrides
+
+    base_llm = AgentLLM(model="qwen3.5:4b", provider="ollama", thinking_level="off")
+    req = ResearchRequest(topic="test", thinking_level="high")
+    overridden = _apply_request_llm_overrides(base_llm, req)
+
+    assert isinstance(overridden, AgentLLM)
+    assert overridden.thinking_level == "high"

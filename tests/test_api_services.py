@@ -24,7 +24,8 @@ def test_is_local_url():
 
 
 @pytest.mark.asyncio
-async def test_already_online_services_are_not_owned_or_stopped():
+async def test_already_online_services_are_not_owned_or_stopped(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("QDRANT_MODE", "server")
     manager = ServiceManager()
     with patch("api.service_manager._probe_http", new=AsyncMock(return_value=True)), \
          patch("api.service_manager.asyncio.create_subprocess_exec") as mock_exec:
@@ -37,6 +38,18 @@ async def test_already_online_services_are_not_owned_or_stopped():
 
         await manager.shutdown()
         mock_exec.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_qdrant_memory_mode_skips_docker_and_marks_online(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("QDRANT_MODE", raising=False)
+    manager = ServiceManager()
+    with patch("api.service_manager.asyncio.create_subprocess_exec") as mock_exec, \
+         patch("api.service_manager._probe_http", new=AsyncMock(return_value=False)) as mock_probe:
+        await manager.ensure_qdrant_started()
+        assert manager.get_state("qdrant").state == "online"
+        mock_exec.assert_not_called()
+        mock_probe.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -83,7 +96,8 @@ async def test_shutdown_stops_owned_ollama_and_qdrant():
 
 
 @pytest.mark.asyncio
-async def test_services_start_route_and_health_overlay():
+async def test_services_start_route_and_health_overlay(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("QDRANT_MODE", "server")
     app = create_app()
     fake_manager = MagicMock(spec=ServiceManager)
     fake_manager.trigger_start = AsyncMock(

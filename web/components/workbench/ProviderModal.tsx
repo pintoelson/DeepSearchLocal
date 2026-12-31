@@ -1,8 +1,20 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, Eye, EyeOff, KeyRound, Server, X } from "lucide-react";
-import type { ModelsResponse, ProviderConfig, ProviderId } from "@/lib/types";
+import { Brain, Check, Eye, EyeOff, KeyRound, Server, X } from "lucide-react";
+import type {
+  ModelsResponse,
+  ProviderConfig,
+  ProviderId,
+  ThinkingLevel,
+} from "@/lib/types";
+
+const THINKING_LEVELS: { id: ThinkingLevel; label: string }[] = [
+  { id: "off", label: "Off" },
+  { id: "low", label: "Low" },
+  { id: "medium", label: "Medium" },
+  { id: "high", label: "High" },
+];
 
 interface ProviderModalProps {
   open: boolean;
@@ -26,6 +38,9 @@ export function ProviderModal({
   const [baseUrl, setBaseUrl] = useState(value.baseUrl || "");
   const [apiKey, setApiKey] = useState(value.apiKey || "");
   const [rememberKey, setRememberKey] = useState(Boolean(value.rememberKeyLocally));
+  const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevel>(
+    value.thinkingLevel ?? modelsInfo?.default_thinking_level ?? "off"
+  );
   const [showKey, setShowKey] = useState(false);
 
   useEffect(() => {
@@ -35,9 +50,12 @@ export function ProviderModal({
       setBaseUrl(value.baseUrl || "");
       setApiKey(value.apiKey || "");
       setRememberKey(Boolean(value.rememberKeyLocally));
+      setThinkingLevel(
+        value.thinkingLevel ?? modelsInfo?.default_thinking_level ?? "off"
+      );
       setShowKey(false);
     }
-  }, [open, value]);
+  }, [open, value, modelsInfo?.default_thinking_level]);
 
   useEffect(() => {
     if (!open) return;
@@ -119,6 +137,15 @@ export function ProviderModal({
     }
   };
 
+  const ollamaThinkingSupport =
+    provider === "ollama"
+      ? modelsInfo?.ollama_thinking_support?.[model.trim()]
+      : undefined;
+  const thinkingUnsupported = ollamaThinkingSupport === false;
+  const effectiveThinkingLevel: ThinkingLevel = thinkingUnsupported
+    ? "off"
+    : thinkingLevel;
+
   const handleApply = (e: React.FormEvent) => {
     e.preventDefault();
     onSave({
@@ -127,6 +154,7 @@ export function ProviderModal({
       baseUrl: baseUrl.trim() || activePreset.default_base_url,
       apiKey: apiKey.trim() || undefined,
       rememberKeyLocally: rememberKey,
+      thinkingLevel: effectiveThinkingLevel,
     });
     onClose();
   };
@@ -247,6 +275,48 @@ export function ProviderModal({
               placeholder={activePreset.default_base_url}
               className="w-full rounded border border-hairline bg-rail px-3 py-1.5 font-mono text-xs text-ink-primary focus:border-accent focus:outline-none"
             />
+          </div>
+
+          {/* Thinking / Reasoning Level */}
+          <div>
+            <div className="mb-1.5 flex items-center justify-between">
+              <label className="flex items-center gap-1.5 font-mono text-[10.5px] uppercase tracking-wider text-ink-muted">
+                <Brain className="h-3 w-3" />
+                <span>Thinking Level</span>
+              </label>
+              {provider === "ollama" && ollamaThinkingSupport !== undefined && (
+                <span
+                  className={`font-mono text-[10px] ${
+                    ollamaThinkingSupport ? "text-emerald-400" : "text-ink-muted"
+                  }`}
+                >
+                  {ollamaThinkingSupport
+                    ? "Thinking supported"
+                    : "Not supported by model"}
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-4 gap-1.5">
+              {THINKING_LEVELS.map((level) => {
+                const selected = effectiveThinkingLevel === level.id;
+                const disabled = thinkingUnsupported && level.id !== "off";
+                return (
+                  <button
+                    key={level.id}
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => setThinkingLevel(level.id)}
+                    className={`rounded border px-2 py-1 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                      selected
+                        ? "border-accent bg-elevated font-medium text-ink-primary"
+                        : "border-hairline bg-rail text-ink-secondary hover:text-ink-primary"
+                    }`}
+                  >
+                    {level.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {/* API Key (only shown for cloud or custom providers) */}

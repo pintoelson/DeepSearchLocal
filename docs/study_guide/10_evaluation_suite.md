@@ -21,7 +21,7 @@ Read by evaluation tier:
 
 1. [eval/__init__.py](../../eval/__init__.py#L1-L1) & Datasets: [eval/test_dataset_tasks.jsonl](../../eval/test_dataset_tasks.jsonl#L1-L10), [eval/retrieval_benchmark_dataset.json](../../eval/retrieval_benchmark_dataset.json#L1-L60), [eval/test_dataset.json](../../eval/test_dataset.json#L1-L252)
 2. **Tier 1 & Single-Turn Tasks:** [eval/model_runner.py](../../eval/model_runner.py#L1-L285), [eval/metrics.py](../../eval/metrics.py#L1-L346), [eval/llm_judge.py](../../eval/llm_judge.py#L1-L373), [eval/chat.py](../../eval/chat.py#L1-L162)
-3. **Retrieval Ablation:** [eval/retrieval_metrics.py](../../eval/retrieval_metrics.py#L1-L143), [eval/run_retrieval_benchmark.py](../../eval/run_retrieval_benchmark.py#L1-L331)
+3. **Retrieval Ablation:** [eval/retrieval_metrics.py](../../eval/retrieval_metrics.py#L1-L143), [eval/run_retrieval_benchmark.py](../../eval/run_retrieval_benchmark.py#L1-L380)
 4. **End-to-End Agent + Ragas:** [eval/agent_harness.py](../../eval/agent_harness.py#L1-L439), [eval/ragas_adapters.py](../../eval/ragas_adapters.py#L1-L212), [eval/ragas_evaluator.py](../../eval/ragas_evaluator.py#L1-L552)
 5. **Unified CLI Runner:** [eval/run_benchmark.py](../../eval/run_benchmark.py#L1-L1111)
 
@@ -50,7 +50,7 @@ flowchart TD
 ### 4.1 Datasets: `test_dataset_tasks.jsonl`, `retrieval_benchmark_dataset.json`, `test_dataset.json`
 
 - **[eval/test_dataset_tasks.jsonl](../../eval/test_dataset_tasks.jsonl):** 20 single-turn prompts (`decomp-01..05`, `tool-01..05`, synthesis, reflection) carrying expected tools/chunks/aspects.
-- **[eval/retrieval_benchmark_dataset.json](../../eval/retrieval_benchmark_dataset.json) (403L):** Self-contained corpus of curated `DocumentChunk` records plus categorized queries (Lexical, Conceptual, Mixed) with graded `ground_truth_relevance` maps (`{chunk_id: grade}`).
+- **[eval/retrieval_benchmark_dataset.json](../../eval/retrieval_benchmark_dataset.json) (1,346L):** Self-contained corpus of 94 curated `DocumentChunk` records (including same-domain hard-negative distractors) plus 60 categorized queries (`lexical`, `conceptual`, `mixed`, `multi_aspect`) with graded `ground_truth_relevance` maps (`{chunk_id: grade}`).
 - **[eval/test_dataset.json](../../eval/test_dataset.json) (252L):** 25 cross-domain reference-free deep research topics (`bench-01`..`bench-25`) with `expected_key_aspects` (covering ML systems, batteries, security, biotech, cryptography, etc.).
 
 ---
@@ -79,7 +79,7 @@ flowchart TD
 ### 4.3 Retrieval Ablation (`retrieval_metrics.py` & `run_retrieval_benchmark.py`)
 
 - **[eval/retrieval_metrics.py](../../eval/retrieval_metrics.py) (143L):** Standard IR metrics (`calculate_hit_rate`, `calculate_recall_at_k`, `calculate_precision_at_k`, `calculate_mrr`, `calculate_dcg_at_k`, `calculate_ndcg_at_k`) aggregated by `evaluate_retrieval_result` across `K in (1, 3, 5, 10, 15)`.
-- **[eval/run_retrieval_benchmark.py](../../eval/run_retrieval_benchmark.py) (331L):** `load_retrieval_dataset` (`L40-L46`) loads corpus/queries, `prepare_benchmark_collection` (`L49-L69`) indexes chunks into `EphemeralVectorStore(use_memory=True)` (`L229`), and `run_benchmark_for_mode` (`L72-L167`) runs all 4 modes (`dense_only`, `sparse_only`, `hybrid_rrf`, `hybrid_rrf_reranked`) under identical conditions, measuring `mean_ms`, `p50_ms`, `p95_ms` and category breakdowns before `format_markdown_report` (`L170-L211`) writes JSON/Markdown reports under `eval/results/latest_retrieval.*`.
+- **[eval/run_retrieval_benchmark.py](../../eval/run_retrieval_benchmark.py) (380L):** `load_retrieval_dataset` (`L40-L46`) loads corpus/queries, `prepare_benchmark_collection` (`L49-L69`) indexes chunks into `EphemeralVectorStore(use_memory=True)` (`L278`), and `run_benchmark_for_mode` (`L72-L177`) warms up the retriever/reranker before timing all 4 modes (`dense_only`, `sparse_only`, `hybrid_rrf`, `hybrid_rrf_reranked`) under identical conditions, measuring `mean_ms`, `p50_ms`, `p95_ms` and category breakdowns before `format_markdown_report` (`L180-L260`) writes data-driven JSON/Markdown reports under `eval/results/latest_retrieval.*`.
 
 ---
 

@@ -152,8 +152,8 @@ By default (`devMode = false`), the workbench presents a **Customer-Centric UI**
 | `web/lib/report-sections.ts` | **Implemented** | Section-aware draft assembly and live `chunk_preview` merging across revision loops. |
 | `web/lib/remark-citations.ts` | **Implemented** | Custom Remark plugin converting `[1]` and `[^chunk_id]` tokens into interactive citation spans. |
 | `web/lib/markdown-utils.ts` | **Implemented** | `normalizeInlineLatexSpacing()` ensuring KaTeX parses inline `$...$` expressions reliably. |
-| `web/lib/types.ts` | **Implemented** | TypeScript interfaces for SSE events, health, models, sessions, and citations. |
-| `web/components/workbench/` | **Implemented** | `TopBar`, `LeftSidebar`, `ReportCanvas`, `CitationPopover`, `AgentInspector`, `ComposerBar`, `StatusBar`, `ProviderModal`. |
+| `web/lib/types.ts` | **Implemented** | TypeScript interfaces for SSE events, health, models (`ThinkingLevel`, `ollama_thinking_support`), sessions, and citations. |
+| `web/components/workbench/` | **Implemented** | `TopBar`, `LeftSidebar`, `ReportCanvas`, `CitationPopover`, `AgentInspector`, `ComposerBar` (incl. `Think:` pill), `StatusBar`, `ProviderModal` (incl. Thinking Level selector). |
 
 ---
 

@@ -1,5 +1,7 @@
 export type ProviderId = "ollama" | "openrouter" | "openai" | "anthropic" | "custom";
 
+export type ThinkingLevel = "off" | "low" | "medium" | "high";
+
 export interface ProviderPreset {
   id: ProviderId;
   label: string;
@@ -12,9 +14,11 @@ export interface ProviderPreset {
 export interface ModelsResponse {
   default_provider: ProviderId;
   default_model: string;
+  default_thinking_level?: ThinkingLevel;
   ollama_status: "online" | "offline";
   ollama_base_url: string;
   ollama_models: string[];
+  ollama_thinking_support?: Record<string, boolean>;
   providers: ProviderPreset[];
 }
 
@@ -24,6 +28,7 @@ export interface ProviderConfig {
   baseUrl?: string;
   apiKey?: string;
   rememberKeyLocally?: boolean;
+  thinkingLevel?: ThinkingLevel;
 }
 
 export type ServiceName = "ollama" | "qdrant" | "phoenix";

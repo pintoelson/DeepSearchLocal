@@ -95,7 +95,7 @@ export function ReportCanvas({
               citationMap={citationMap}
               paperMode={isPaper}
               devMode={devMode}
-              onInspectSource={onInspectSource}
+              onInspectSource={devMode ? onInspectSource : undefined}
             />
           );
         }
@@ -115,7 +115,7 @@ export function ReportCanvas({
               citationMap={citationMap}
               paperMode={isPaper}
               devMode={devMode}
-              onInspectSource={previewMeta ? onInspectSource : undefined}
+              onInspectSource={devMode && previewMeta ? onInspectSource : undefined}
             />
           );
         }

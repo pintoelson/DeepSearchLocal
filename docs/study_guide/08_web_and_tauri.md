@@ -66,7 +66,7 @@ flowchart TD
 
 ### 4.2 Core Client & Markdown Libraries (`web/lib/`)
 
-- **[web/lib/types.ts](../../web/lib/types.ts) (152L):** Mirrors FastAPI schemas (`ProviderId`, `ProviderPreset`, `ModelsResponse`, `ServiceName`, `DependencyHealth`, `HealthResponse`, `CitationMetadata`, `ChunkPreviewItem`, `AgentStatusEvent`, `TokenEvent`, `DoneEvent`, `ErrorEvent`, `SessionSummary`, `SessionRecord`, `PipelineNodeId`, `NodeStepState`). Notice `ProviderConfig.rememberKeyLocally` (`L26`) is strictly client-side.
+- **[web/lib/types.ts](../../web/lib/types.ts) (157L):** Mirrors FastAPI schemas (`ProviderId`, `ThinkingLevel`, `ProviderPreset`, `ModelsResponse` incl. `default_thinking_level` & `ollama_thinking_support`, `ServiceName`, `DependencyHealth`, `HealthResponse`, `CitationMetadata`, `ChunkPreviewItem`, `AgentStatusEvent`, `TokenEvent`, `DoneEvent`, `ErrorEvent`, `SessionSummary`, `SessionRecord`, `PipelineNodeId`, `NodeStepState`). Notice `ProviderConfig.rememberKeyLocally` (`L28`) is strictly client-side.
 
 - **[web/lib/api-client.ts](../../web/lib/api-client.ts) (128L):**
   - `getApiBaseUrl` (`L9-L15`): Uses `NEXT_PUBLIC_API_URL` or defaults to `"http://127.0.0.1:8000"`.
@@ -76,10 +76,10 @@ flowchart TD
     - `exportMarkdownFile(filename, content)` uses dynamic imports of `@tauri-apps/plugin-dialog` (`save`) + `@tauri-apps/plugin-fs` (`writeTextFile`) in Tauri, falling back gracefully to a browser `Blob` anchor download (`L105-L114`).
     - `openPhoenixWindow(url)` calls Tauri IPC `invoke("open_phoenix_window", { url })` or falls back to `window.open(..., "_blank", "noopener,noreferrer")` (`L117-L128`).
 
-- **[web/lib/sse-client.ts](../../web/lib/sse-client.ts) (257L):**
+- **[web/lib/sse-client.ts](../../web/lib/sse-client.ts) (260L):**
   - Exports `SynthesisTokenMeta`, `StreamResearchParams`, and `streamResearchSession`.
-  - **Design Rationale ("Why"):** Native browser `EventSource` only supports `GET` requests without request bodies or custom cancellation hooks; `streamResearchSession` drives `POST /api/research/stream` via `fetch` + `response.body.getReader()` + streaming `TextDecoder("utf-8")` (`L118-L135`).
-  - **Frame Parsing (`L135-L250`):** Splits incoming chunks on `/\r?\n/`, tracks `event:` and multiline `data:` lines, skips SSE keepalive comments (`:`), and calls `dispatchFrame()` on blank lines (plus handles trailing non-newline-terminated frames on EOF at `L245-L250`).
+  - **Design Rationale ("Why"):** Native browser `EventSource` only supports `GET` requests without request bodies or custom cancellation hooks; `streamResearchSession` drives `POST /api/research/stream` (including `thinking_level`) via `fetch` + `response.body.getReader()` + streaming `TextDecoder("utf-8")` (`L121-L138`).
+  - **Frame Parsing (`L138-L253`):** Splits incoming chunks on `/\r?\n/`, tracks `event:` and multiline `data:` lines, skips SSE keepalive comments (`:`), and calls `dispatchFrame()` on blank lines (plus handles trailing non-newline-terminated frames on EOF at `L248-L253`).
   - **60 FPS Batching & Section Boundary Flushing (`L54-L101`, `L156-L201`):**
     - Synthesis (`node === "synthesis" || node === "agent"`) and inspector log (`planner`, `reflection`) tokens buffer separately and flush once per `window.requestAnimationFrame` (`scheduleFlush`).
     - Whenever `(section, iteration, isRevision)` changes or `tok.replace` is True, `flushBuffers()` executes synchronously first (`L173-L175`) so tokens never leak across section headers!
@@ -99,23 +99,23 @@ flowchart TD
 
 ---
 
-### 4.3 Master Coordinator: [web/app/page.tsx](../../web/app/page.tsx) (708 lines)
+### 4.3 Master Coordinator: [web/app/page.tsx](../../web/app/page.tsx) (715 lines)
 
 Coordinates adaptive health polling, Customer vs. Developer Mode (`devMode`), local provider config persistence, session replay, and live SSE streaming.
 
-- **Adaptive Health Polling & Auto-Refresh** ([page.tsx](../../web/app/page.tsx#L157-L227))
-  - Initial mount probes `/health`, then triggers `refreshModels()` and `refreshSessions()` (`L178-L181`).
-  - Interval polls every `1500 ms` while `!health || anyServiceStarting`, throttling down to `15000 ms` once dependencies settle (`L202`). Whenever Ollama transitions to `"online"`, `refreshModels()` reloads installed Ollama tags (`L170-L174`, `L212-L216`).
-- **Customer/Developer Mode, Keyboard Shortcuts & Local Storage** ([page.tsx](../../web/app/page.tsx#L50-L303))
+- **Adaptive Health Polling & Auto-Refresh** ([page.tsx](../../web/app/page.tsx#L161-L231))
+  - Initial mount probes `/health`, then triggers `refreshModels()` and `refreshSessions()` (`L182-L185`).
+  - Interval polls every `1500 ms` while `!health || anyServiceStarting`, throttling down to `15000 ms` once dependencies settle (`L206`). Whenever Ollama transitions to `"online"`, `refreshModels()` reloads installed Ollama tags (`L174-L178`, `L216-L220`).
+- **Customer/Developer Mode, Keyboard Shortcuts & Local Storage** ([page.tsx](../../web/app/page.tsx#L50-L309))
   - Defines `INITIAL_STEPS`, `CUSTOMER_NODE_LABELS`, `PROVIDER_STORAGE_KEY = "deepsearch.provider_config.v1"`, and `DEV_MODE_STORAGE_KEY = "deepsearch.dev_mode.v1"` plus `sanitizeFilename` for `.md` downloads.
-  - Defaults `devMode` to `false` (Customer-Centric UI) with the right-hand inspector collapsed (`rightOpen = false`) until a run starts or a citation is inspected; restoring `devMode = true` from `localStorage` opens the inspector by default (`L256-L265`).
-  - `Ctrl/Cmd+Shift+D` toggles `devMode` (`toggleDevMode` at `L241-L254`), `Ctrl/Cmd+B` toggles `LeftSidebar`, `Ctrl/Cmd+J` toggles `AgentInspector`, `Ctrl/Cmd+K` focuses `ComposerBar`.
-  - `handleSaveProviderConfig` (`L289-L303`) persists config under `PROVIDER_STORAGE_KEY` and strips `apiKey` unless `rememberKeyLocally` is checked (`L297`).
-- **Research Lifecycle (`handleRunResearch`, `updateStepFromStatus`)** ([page.tsx](../../web/app/page.tsx#L386-L523))
-  - Creates a fresh `AbortController` (`L414-L416`), resets refs/state (`resetWorkbenchForRun` at `L305-L325`), and starts a 200ms elapsed timer (`L230-L238`).
-  - `updateStepFromStatus` (`L386-L408`): Marks active/completed steps and—when `"search_scrape"` restarts during a reflection cycle—resets downstream steps (`ingestion`..`compiler`) back to `"pending"` (`L402-L404`).
-  - `onDone` (`L479-L493`): Swaps in authoritative `evt.final_report`, clears temporary `chunkPreviewMap({})`, marks all 6 steps `"completed"`, and calls `refreshSessions()`.
-  - `handleSelectSession` (`L335-L369`): Hydrates saved dossiers cleanly into the exact same UI state without re-running the agent.
+  - Defaults `devMode` to `false` (Customer-Centric UI) with the right-hand inspector collapsed (`rightOpen = false`) until a run starts or a citation is inspected; restoring `devMode = true` from `localStorage` opens the inspector by default (`L260-L269`).
+  - `Ctrl/Cmd+Shift+D` toggles `devMode` (`toggleDevMode` at `L245-L258`), `Ctrl/Cmd+B` toggles `LeftSidebar`, `Ctrl/Cmd+J` toggles `AgentInspector`, `Ctrl/Cmd+K` focuses `ComposerBar`.
+  - `handleSaveProviderConfig` (`L293-L308`) persists config (including `thinkingLevel`) under `PROVIDER_STORAGE_KEY` and strips `apiKey` unless `rememberKeyLocally` is checked (`L302`).
+- **Research Lifecycle (`handleRunResearch`, `updateStepFromStatus`)** ([page.tsx](../../web/app/page.tsx#L392-L529))
+  - Creates a fresh `AbortController` (`L420-L422`), resets refs/state (`resetWorkbenchForRun` at `L311-L331`), and starts a 200ms elapsed timer (`L234-L242`).
+  - `updateStepFromStatus` (`L392-L414`): Marks active/completed steps and—when `"search_scrape"` restarts during a reflection cycle—resets downstream steps (`ingestion`..`compiler`) back to `"pending"` (`L408-L410`).
+  - `onDone` (`L485-L499`): Swaps in authoritative `evt.final_report`, clears temporary `chunkPreviewMap({})`, marks all 6 steps `"completed"`, and calls `refreshSessions()`.
+  - `handleSelectSession` (`L341-L375`): Hydrates saved dossiers cleanly into the exact same UI state without re-running the agent.
 
 ---
 
@@ -123,14 +123,14 @@ Coordinates adaptive health polling, Customer vs. Developer Mode (`devMode`), lo
 
 - **[TopBar.tsx](../../web/components/workbench/TopBar.tsx) (191L):** (`TopBarProps`) Displays sidebar toggles, topic breadcrumb, live amber pulsing active node pill (`activeNodeLabel`, mapped to plain-language labels in Customer Mode), Obsidian/Paper theme toggle, subtle `Code2` Developer Mode toggle (`Ctrl+Shift+D`), `devMode`-gated Phoenix Trace button, `.md` export, and browser Print/PDF trigger.
 - **[LeftSidebar.tsx](../../web/components/workbench/LeftSidebar.tsx) (156L):** (`LeftSidebarProps`, `formatRelativeDate`) Shows `"New"` reset button (disabled while streaming), clickable `Outline` navigation jumping via `slugifyHeading`, and saved `Sessions` history cards with hover delete (`e.stopPropagation()` at `L140`).
-- **[ComposerBar.tsx](../../web/components/workbench/ComposerBar.tsx) (200L):** (`ComposerBarProps`, `formatCustomerModelLabel`) `Ctrl/Cmd+Enter` prompt textarea, provider modal pill, `Depth` selector (`Quick`/`Standard`/`Deep` in Customer Mode; `0, 1, 2, 3, 5` in Dev Mode), `devMode`-gated `Retain RAG` checkbox (`retainCollection`), and `Research`/`Run` + `Stop` buttons.
+- **[ComposerBar.tsx](../../web/components/workbench/ComposerBar.tsx) (220L):** (`ComposerBarProps`, `formatCustomerModelLabel`) `Ctrl/Cmd+Enter` prompt textarea, provider modal pill, clickable `Think: <Level>` indicator pill, `Depth` selector (`Quick`/`Standard`/`Deep` in Customer Mode; `0, 1, 2, 3, 5` in Dev Mode), `devMode`-gated `Retain RAG` checkbox (`retainCollection`), and `Research`/`Run` + `Stop` buttons.
 - **[ReportCanvas.tsx](../../web/components/workbench/ReportCanvas.tsx) (302L):** (`ReportCanvasProps`)
   - Renders three states: Customer vs. Dev empty onboarding with quick-prompt buttons (hiding technical stack jargon and shortcut hints when `!devMode`), early-run pulsing placeholder, and Raw Markdown vs. `ReactMarkdown` (`remarkGfm`, `remarkMath`, `remarkCitations`, `rehypeKatex`).
   - Custom `h2`/`h3` renderers extract heading text (`extractText`) to inject `id={slugifyHeading(text)}` for sidebar outline jumps; custom `span` renderer dispatches `data-citation-id` -> `CitationPopover(citationMap)` and `data-chunk-id` -> `CitationPopover(chunkPreviewMap)` (supporting both full and 8-char chunk IDs), forwarding `devMode`.
 - **[CitationPopover.tsx](../../web/components/workbench/CitationPopover.tsx) (215L):** (`CitationPopoverProps`) Renders `[N]` / `[chunk]` badges with hover-to-preview (80ms open intent, 150ms close grace delay), click-to-pin + `onInspectSource`, viewport-aware placement (`alignRight`/`openUp`), clickable `safeHostname` link, quoted `snippet` (`line-clamp-5`), and `devMode`-gated `chunk_id`.
 - **[AgentInspector.tsx](../../web/components/workbench/AgentInspector.tsx) (368L):** (`AgentInspectorProps`, `CUSTOMER_STEP_LABELS`, `StepIcon`, `safeDomain`) Left-edge drag-resizable drawer (`280–540 px`). In Customer Mode, shows `Progress` (`CUSTOMER_STEP_LABELS`) and `Sources` while hiding `Logs`, `iter X/Y`, raw search queries, and `Arize Phoenix Trace`; in Dev Mode, exposes all 3 tabs (`Pipeline`, `Sources`, `Logs`), `iter X/Y`, raw queries, and Phoenix deep-link.
-- **[ProviderModal.tsx](../../web/components/workbench/ProviderModal.tsx) (327L):** (`ProviderModalProps`) Configures `ollama` (`Local AI (Private)` in Customer Mode), `openrouter`, `openai`, `anthropic`, and `custom` providers, showing live Ollama status, `.env key available` badge (`has_env_key`), masked API key input, and opt-in `rememberKeyLocally` checkbox.
-- **[StatusBar.tsx](../../web/components/workbench/StatusBar.tsx) (288L):** (`StatusBarProps`, `StatusDot`, `statusLabel`) Bottom 24px bar. In Customer Mode, aggregates `Ollama` + `Qdrant` into a single `Ready` / `Local engine offline — Start` pill (hiding `Phoenix`) and shows `{citationCount} source(s)` + elapsed time; in Dev Mode, shows interactive `Ollama`, `Qdrant`, and `Phoenix` pills (`online`, `starting...`, `offline`, `disabled`, `error`) with diagnostic popovers and full telemetry.
+- **[ProviderModal.tsx](../../web/components/workbench/ProviderModal.tsx) (397L):** (`ProviderModalProps`) Configures `ollama` (`Local AI (Private)` in Customer Mode), `openrouter`, `openai`, `anthropic`, and `custom` providers, plus a **Thinking Level** selector (`Off`, `Low`, `Medium`, `High`) annotated/gated by `ollama_thinking_support`, live Ollama status, `.env key available` badge (`has_env_key`), masked API key input, and opt-in `rememberKeyLocally` checkbox.
+- **[StatusBar.tsx](../../web/components/workbench/StatusBar.tsx) (290L):** (`StatusBarProps`, `StatusDot`, `statusLabel`) Bottom 24px bar. In Customer Mode, aggregates `Ollama` + `Qdrant` into a single `Ready` / `Local engine offline — Start` pill (hiding `Phoenix`) and shows `{citationCount} source(s)` + elapsed time; in Dev Mode, shows interactive `Ollama`, `Qdrant`, and `Phoenix` pills (`online`, `starting...`, `offline`, `disabled`, `error`) with diagnostic popovers and full telemetry (including `think:<level>`).
 
 ---
 

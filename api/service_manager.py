@@ -14,6 +14,7 @@ from urllib.parse import urlparse
 
 import httpx
 
+from rag.vector_store import resolve_qdrant_mode
 from telemetry.manager import get_telemetry_manager
 
 logger = logging.getLogger(__name__)
@@ -93,14 +94,20 @@ class ServiceManager:
         return self._states[name]
 
     def start_all_background(self) -> None:
-        """Kick off non-blocking startup for Ollama, Qdrant, and Phoenix."""
+        """Kick off non-blocking startup for Ollama, Qdrant (server mode only), and Phoenix."""
         if os.getenv("AUTO_START_SERVICES", "true").lower() not in ("true", "1", "yes"):
             # Still ensure Phoenix honors PHOENIX_ENABLED when auto-start is disabled
             self.start_service_background("phoenix")
             return
 
-        for name in ("ollama", "qdrant", "phoenix"):
-            self.start_service_background(name)  # type: ignore[arg-type]
+        if resolve_qdrant_mode() == "memory":
+            self._states["qdrant"] = ServiceRuntimeState(state="online", last_error=None)
+            services: tuple[ServiceName, ...] = ("ollama", "phoenix")
+        else:
+            services = ("ollama", "qdrant", "phoenix")
+
+        for name in services:
+            self.start_service_background(name)
 
     async def ensure_ollama_started(self) -> None:
         """Ensure local Ollama server is reachable, spawning `ollama serve` if offline."""
@@ -170,8 +177,12 @@ class ServiceManager:
             )
 
     async def ensure_qdrant_started(self) -> None:
-        """Ensure local Qdrant container is reachable via Docker."""
+        """Ensure Qdrant is ready (immediately online in memory mode, or via Docker in server mode)."""
         async with self._locks["qdrant"]:
+            if resolve_qdrant_mode() == "memory":
+                self._states["qdrant"] = ServiceRuntimeState(state="online", last_error=None)
+                return
+
             qdrant_url = os.getenv("QDRANT_URL", "http://localhost:6333").strip()
             if await _probe_http(qdrant_url, "/healthz"):
                 self._states["qdrant"] = ServiceRuntimeState(state="online", last_error=None)

@@ -137,7 +137,7 @@ Emitted when the `"compiler"` node completes Two-Pass Citation Normalization, ma
 
 DeepSearch-Local provides two clean async LLM abstractions:
 1. **`LocalLLMClient` (`api/llm_client.py`):** Standalone reusable async helper for locally hosted **Ollama** (`/api/chat`) and **vLLM / OpenAI-compatible** (`/v1/chat/completions`) endpoints, exposing both `chat_completion()` (normalizing Ollama usage stats to OpenAI schema) and `stream_chat_completion() -> AsyncIterator[str]` (verified in `tests/test_api_llm_client.py`). Defaults to `provider="ollama"`, `model="deepsearch-3b:latest"`, `temperature=0.2`, `stop=["<|im_end|>", "<|endoftext|>"]`.
-2. **`AgentLLM` (`agent/llm.py`):** Powers live LangGraph execution (`get_llm()` in `api/routes/research.py`), supporting `"ollama"` (including automatic `think: false` for `qwen3.5*` via `OLLAMA_DISABLE_THINKING`), OpenAI-compatible endpoints (`openrouter`, `openai`, `vllm`, `custom`), and `"anthropic"` (`/v1/messages`), with `StreamContext` (`contextvars`) tagging every streamed token by node and section.
+2. **`AgentLLM` (`agent/llm.py`):** Powers live LangGraph execution (`get_llm()` in `api/routes/research.py`), supporting `"ollama"` (with `/api/show` capability probing and unified `THINKING_LEVEL` control), OpenAI-compatible endpoints (`openrouter`, `openai`, `vllm`, `custom`), and `"anthropic"` (`/v1/messages`), with `StreamContext` (`contextvars`) tagging every streamed token by node and section.
 
 ```mermaid
 flowchart TD
@@ -162,7 +162,7 @@ flowchart LR
 ```
 
 - **Disconnect Cancellation:** On every 1-second poll (`asyncio.wait_for(queue.get(), timeout=1.0)`), `event_generator()` checks `await raw_request.is_disconnected()`. If the client aborts or closes the tab, the `finally` block cancels `pipeline_task`, propagating `asyncio.CancelledError` cleanly.
-- **Non-Blocking Infrastructure Startup (`api/service_manager.py`):** On FastAPI startup (`lifespan`), `ServiceManager.start_all_background()` asynchronously probes and starts local **Ollama** (`ollama serve`), **Qdrant** (`docker start deepsearch-qdrant` / `docker compose up -d qdrant`), and embedded **Arize Phoenix** without blocking `/health` or UI boot, and gracefully terminates session-owned processes on shutdown.
+- **Non-Blocking Infrastructure Startup (`api/service_manager.py`):** On FastAPI startup (`lifespan`), `ServiceManager.start_all_background()` asynchronously probes and starts local **Ollama** (`ollama serve`), **Qdrant** (immediately `"online"` in default `QDRANT_MODE=memory`, or via `docker start deepsearch-qdrant` / `docker compose up -d qdrant` when `QDRANT_MODE=server`), and embedded **Arize Phoenix** without blocking `/health` or UI boot, and gracefully terminates session-owned processes on shutdown.
 - **Atomic Session Persistence (`api/session_store.py`):** Completed dossiers (excluding transient API keys) are written atomically via `.json.tmp` replacement into `data/sessions/{session_id}.json`.
 
 ---
@@ -191,10 +191,10 @@ When `SERVE_STATIC_WEB=true` and `web/out` exists, `api/main.py` also mounts the
 | :--- | :--- | :--- |
 | `api/main.py` | **Implemented** | FastAPI factory (`create_app`), `lifespan` hook, `CORSMiddleware`, `GET /health` dependency probe, optional `web/out` static mount. |
 | `api/routes/research.py` | **Implemented** | `POST /api/research/stream` SSE multiplexer (`agent_status`, `token`, `chunk_preview`, `citation_map`, `done`, `error`) + per-request provider overrides. |
-| `api/routes/models.py` | **Implemented** | `GET /api/models` returning default provider/model, live local Ollama `/api/tags` discovery, and OpenRouter/OpenAI/Anthropic/Custom presets. |
+| `api/routes/models.py` | **Implemented** | `GET /api/models` returning default provider/model/thinking level, live local Ollama `/api/tags` + `/api/show` capability discovery, and OpenRouter/OpenAI/Anthropic/Custom presets. |
 | `api/routes/sessions.py` | **Implemented** | `GET /api/sessions`, `GET /api/sessions/{session_id}`, and `DELETE /api/sessions/{session_id}` backed by `SessionStore`. |
 | `api/routes/services.py` | **Implemented** | `POST /api/services/{service}/start` to manually trigger/retry Ollama, Qdrant, or Phoenix startup. |
-| `api/service_manager.py` | **Implemented** | `ServiceManager` managing non-blocking background startup and shutdown of Ollama, Qdrant Docker, and Phoenix. |
+| `api/service_manager.py` | **Implemented** | `ServiceManager` managing non-blocking background startup and shutdown of Ollama, Qdrant (`memory` default or `server` Docker), and Phoenix. |
 | `api/session_store.py` | **Implemented** | `SessionStore` providing thread-safe atomic JSON persistence under `data/sessions/`. |
 | `api/llm_client.py` | **Implemented** | Standalone `LocalLLMClient` async completion & streaming helper for Ollama `/api/chat` and vLLM/OpenAI `/v1/chat/completions`. |
 

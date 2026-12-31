@@ -82,6 +82,16 @@ def run_benchmark_for_mode(
     query_evaluations: list[dict[str, Any]] = []
     latencies_ms: list[float] = []
 
+    # Warm up retriever/reranker models so cold-start lazy loading doesn't skew query 1 latency
+    if queries:
+        warmup_q = queries[0]["query"]
+        if mode_name == "hybrid_rrf_reranked" and reranker is not None:
+            warmup_cands = retriever.retrieve(session_id, warmup_q, top_k=prefetch_pool, mode="hybrid")
+            reranker.rerank(query=warmup_q, candidates=warmup_cands, top_n=top_k)
+        else:
+            mode_arg = "hybrid" if mode_name == "hybrid_rrf" else mode_name
+            retriever.retrieve(session_id, warmup_q, top_k=top_k, mode=mode_arg)
+
     for item in queries:
         query_text = item["query"]
         ground_truth = item.get("ground_truth_relevance", {})
@@ -203,10 +213,49 @@ def format_markdown_report(results: list[dict[str, Any]], timestamp_str: str) ->
         lines.append(f"| {' | '.join(row_cells)} |")
 
     lines.append("\n## 3. Key Empirical Findings\n")
-    lines.append("1. **Exact Lexical Precision:** Sparse BM25 dominates on specific acronyms and silicon die model numbers, whereas Dense-only exhibits semantic drift.")
-    lines.append("2. **Conceptual Breadth:** Dense retrieval captures synonyms and conceptual queries where exact keyword matching fails completely.")
-    lines.append("3. **Consensus via RRF:** Hybrid RRF combines the strengths of both modalities, raising overall MRR and Recall@5 without requiring fragile score thresholding.")
-    lines.append("4. **Cross-Encoder Precision:** Stage 2 Cross-Encoder reranking significantly boosts top-1 and top-3 precision, providing filtered citational context optimal for small 3B models.")
+    by_mode = {r["mode"]: r for r in results}
+    dense = by_mode.get("dense_only", {})
+    sparse = by_mode.get("sparse_only", {})
+    hybrid = by_mode.get("hybrid_rrf", {})
+    reranked = by_mode.get("hybrid_rrf_reranked", {})
+
+    if dense and sparse:
+        d_mrr, s_mrr = dense["overall_metrics"]["mrr"], sparse["overall_metrics"]["mrr"]
+        d_lex = dense["category_metrics"].get("lexical", {}).get("mrr", 0.0)
+        s_lex = sparse["category_metrics"].get("lexical", {}).get("mrr", 0.0)
+        lines.append(
+            f"1. **Dense vs. Sparse Modality Tradeoff:** Sparse BM25 achieves MRR `{s_mrr:.4f}` "
+            f"(Lexical MRR `{s_lex:.3f}`) vs. Dense-only MRR `{d_mrr:.4f}` (Lexical MRR `{d_lex:.3f}`), "
+            f"confirming that exact identifiers and formulas suffer semantic drift under dense-only retrieval."
+        )
+    if hybrid and dense:
+        h_rec = hybrid["overall_metrics"]["recall@5"]
+        d_rec = dense["overall_metrics"]["recall@5"]
+        h_lat = hybrid["latency"]["mean_ms"]
+        lines.append(
+            f"2. **Hybrid RRF Recall & Speed:** Hybrid RRF raises Recall@5 to `{h_rec:.4f}` "
+            f"(vs. `{d_rec:.4f}` dense-only) at `{h_lat:.2f} ms` mean latency without requiring score calibration."
+        )
+    if reranked and hybrid:
+        r_mrr, h_mrr = reranked["overall_metrics"]["mrr"], hybrid["overall_metrics"]["mrr"]
+        r_ndcg, h_ndcg = reranked["overall_metrics"]["ndcg@5"], hybrid["overall_metrics"]["ndcg@5"]
+        r_hit1, h_hit1 = reranked["overall_metrics"]["hit_rate@1"], hybrid["overall_metrics"]["hit_rate@1"]
+        r_lat = reranked["latency"]["mean_ms"]
+        lines.append(
+            f"3. **Cross-Encoder Reranking Gain vs. Latency Cost:** Stage-2 Cross-Encoder reranking improves "
+            f"MRR (`{h_mrr:.4f}` → `{r_mrr:.4f}`), Hit Rate@1 (`{h_hit1:.4f}` → `{r_hit1:.4f}`), and "
+            f"NDCG@5 (`{h_ndcg:.4f}` → `{r_ndcg:.4f}`), at a mean latency of `{r_lat:.2f} ms`."
+        )
+    if reranked:
+        weakest_cat, weakest_metrics = min(
+            reranked["category_metrics"].items(),
+            key=lambda kv: kv[1].get("ndcg@5", 1.0),
+        )
+        lines.append(
+            f"4. **Hardest Query Category:** `{weakest_cat}` remains the most challenging category "
+            f"(Reranked NDCG@5 `{weakest_metrics.get('ndcg@5', 0.0):.3f}`), highlighting the difficulty of "
+            f"capturing all supporting chunks across multi-document synthesis queries."
+        )
 
     return "\n".join(lines)
 

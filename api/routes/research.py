@@ -55,6 +55,9 @@ class ResearchRequest(BaseModel):
     model: str | None = Field(default=None, description="Optional model name override")
     base_url: str | None = Field(default=None, description="Optional provider base URL override")
     api_key: str | None = Field(default=None, description="Optional transient provider API key")
+    thinking_level: str | None = Field(
+        default=None, description="Optional thinking/reasoning level (off, low, medium, high)"
+    )
 
 
 def _resolve_env_api_key(provider: str) -> str:
@@ -77,7 +80,9 @@ def _apply_request_llm_overrides(llm: BaseAgentLLM, request: ResearchRequest) ->
     if not isinstance(llm, AgentLLM):
         return llm
 
-    has_override = any([request.provider, request.model, request.base_url, request.api_key])
+    has_override = any(
+        [request.provider, request.model, request.base_url, request.api_key, request.thinking_level]
+    )
     if not has_override:
         return llm
 
@@ -100,6 +105,7 @@ def _apply_request_llm_overrides(llm: BaseAgentLLM, request: ResearchRequest) ->
         base_url=base_url,
         api_key=api_key,
         timeout=llm.timeout,
+        thinking_level=request.thinking_level,
     )
 
 

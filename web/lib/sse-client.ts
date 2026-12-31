@@ -114,6 +114,9 @@ export async function streamResearchSession(params: StreamResearchParams): Promi
     if (providerConfig.apiKey?.trim()) {
       body.api_key = providerConfig.apiKey.trim();
     }
+    if (providerConfig.thinkingLevel) {
+      body.thinking_level = providerConfig.thinkingLevel;
+    }
 
     const response = await fetch(`${getApiBaseUrl()}/api/research/stream`, {
       method: "POST",

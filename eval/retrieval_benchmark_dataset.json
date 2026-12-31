@@ -9,7 +9,6 @@
       "embedding_text": "[Context: Hardware > GPU Specifications > Ampere Mobile] The NVIDIA GeForce RTX 3050 Laptop GPU is powered by the GA107 Ampere architecture with 2048 CUDA cores and 64 Tensor cores. It is configured with either 4 GB or 6 GB GDDR6 VRAM across a 96-bit memory bus interface delivering 168 GB/s bandwidth."
     },
     {
-      "chunk_rtx3060_specs": "chunk_rtx3060_specs",
       "chunk_id": "chunk_rtx3060_specs",
       "source_url": "https://developer.nvidia.com/rtx-3060-mobile",
       "page_title": "RTX 3060 Laptop GPU Specifications",
@@ -18,76 +17,52 @@
       "embedding_text": "[Context: Hardware > GPU Specifications > Ampere Mobile] The NVIDIA GeForce RTX 3060 Laptop GPU utilizes the GA106 silicon die, featuring 3840 CUDA cores and 6 GB or 12 GB GDDR6 VRAM over a 192-bit bus width delivering 336 GB/s memory bandwidth at up to 115W TGP."
     },
     {
-      "chunk_id": "chunk_qlora_vram_opt",
-      "source_url": "https://huggingface.co/blog/qlora-memory",
-      "page_title": "QLoRA Memory Optimization on Consumer GPUs",
-      "heading_path": "Machine Learning > Parameter-Efficient Tuning > QLoRA",
-      "raw_content": "QLoRA introduces 4-bit NormalFloat (NF4) quantization and double quantization to compress base model weights. To fine-tune a 3B parameter model on a 6GB VRAM GPU, paged_adamw_8bit is essential to page memory between GPU and CPU during optimizer spikes, preventing Out-Of-Memory errors.",
-      "embedding_text": "[Context: Machine Learning > Parameter-Efficient Tuning > QLoRA] QLoRA introduces 4-bit NormalFloat (NF4) quantization and double quantization to compress base model weights. To fine-tune a 3B parameter model on a 6GB VRAM GPU, paged_adamw_8bit is essential to page memory between GPU and CPU during optimizer spikes, preventing Out-Of-Memory errors."
+      "chunk_id": "chunk_rtx3070_specs",
+      "source_url": "https://developer.nvidia.com/rtx-3070-mobile",
+      "page_title": "RTX 3070 Laptop GPU Specifications",
+      "heading_path": "Hardware > GPU Specifications > Ampere Mobile",
+      "raw_content": "The NVIDIA GeForce RTX 3070 Laptop GPU is built on the GA104 silicon die with 5120 CUDA cores and 160 third-generation Tensor cores. It pairs 8 GB GDDR6 memory on a 256-bit bus for 448 GB/s bandwidth at 115W to 140W TGP.",
+      "embedding_text": "[Context: Hardware > GPU Specifications > Ampere Mobile] The NVIDIA GeForce RTX 3070 Laptop GPU is built on the GA104 silicon die with 5120 CUDA cores and 160 third-generation Tensor cores. It pairs 8 GB GDDR6 memory on a 256-bit bus for 448 GB/s bandwidth at 115W to 140W TGP."
     },
     {
-      "chunk_id": "chunk_kv_cache_budget",
-      "source_url": "https://ollama.com/docs/memory-profiling",
-      "page_title": "KV Cache Sizing and VRAM Budgeting",
-      "heading_path": "Local Inference > Memory Allocation > KV Cache",
-      "raw_content": "For a 3B parameter transformer with a 4,096-token context window at 16-bit precision, the key-value cache requires approximately 1.0 GB of VRAM. Combined with 2.0 GB for Q4_K_M model weights and 1.2 GB for the CUDA driver context, total VRAM consumption reaches ~4.2 GB.",
-      "embedding_text": "[Context: Local Inference > Memory Allocation > KV Cache] For a 3B parameter transformer with a 4,096-token context window at 16-bit precision, the key-value cache requires approximately 1.0 GB of VRAM. Combined with 2.0 GB for Q4_K_M model weights and 1.2 GB for the CUDA driver context, total VRAM consumption reaches ~4.2 GB."
+      "chunk_id": "chunk_rtx4060_specs",
+      "source_url": "https://developer.nvidia.com/rtx-4060-mobile",
+      "page_title": "RTX 4060 Laptop GPU Specifications",
+      "heading_path": "Hardware > GPU Specifications > Ada Lovelace Mobile",
+      "raw_content": "The NVIDIA GeForce RTX 4060 Laptop GPU uses the AD107 Ada Lovelace die with 3072 CUDA cores, 24 MB L2 cache, and 8 GB GDDR6 over a narrower 128-bit memory bus yielding 256 GB/s bandwidth, supporting native FP8 Tensor Core acceleration.",
+      "embedding_text": "[Context: Hardware > GPU Specifications > Ada Lovelace Mobile] The NVIDIA GeForce RTX 4060 Laptop GPU uses the AD107 Ada Lovelace die with 3072 CUDA cores, 24 MB L2 cache, and 8 GB GDDR6 over a narrower 128-bit memory bus yielding 256 GB/s bandwidth, supporting native FP8 Tensor Core acceleration."
     },
     {
-      "chunk_id": "chunk_bitnet_b158_arch",
-      "source_url": "https://arxiv.org/abs/2402.17764",
-      "page_title": "BitNet b1.58 1-bit LLM Architecture",
-      "heading_path": "Neural Architectures > Quantization > Ternary LLMs",
-      "raw_content": "BitNet b1.58 quantizes weight matrices to ternary values {-1, 0, 1} using absolute maximum (absmax) quantization. Consequently, matrix multiplications in dense layers are replaced by integer additions and subtractions, slashing matrix compute energy by 71.4% compared to FP16 baselines.",
-      "embedding_text": "[Context: Neural Architectures > Quantization > Ternary LLMs] BitNet b1.58 quantizes weight matrices to ternary values {-1, 0, 1} using absolute maximum (absmax) quantization. Consequently, matrix multiplications in dense layers are replaced by integer additions and subtractions, slashing matrix compute energy by 71.4% compared to FP16 baselines."
+      "chunk_id": "chunk_rtx4090_desktop",
+      "source_url": "https://developer.nvidia.com/rtx-4090",
+      "page_title": "RTX 4090 Desktop Specifications",
+      "heading_path": "Hardware > GPU Specifications > Ada Lovelace Desktop",
+      "raw_content": "The desktop GeForce RTX 4090 integrates the AD102 die with 16384 CUDA cores, 512 fourth-generation Tensor cores, and 24 GB GDDR6X across a 384-bit interface delivering 1008 GB/s memory bandwidth at 450W TDP.",
+      "embedding_text": "[Context: Hardware > GPU Specifications > Ada Lovelace Desktop] The desktop GeForce RTX 4090 integrates the AD102 die with 16384 CUDA cores, 512 fourth-generation Tensor cores, and 24 GB GDDR6X across a 384-bit interface delivering 1008 GB/s memory bandwidth at 450W TDP."
     },
     {
-      "chunk_id": "chunk_sulfide_electrolyte",
-      "source_url": "https://nature.com/articles/solid-state-batteries",
-      "page_title": "Sulfide Solid Electrolyte Ionic Conductivity",
-      "heading_path": "Materials Science > Solid-State Batteries > Sulfides",
-      "raw_content": "Sulfide-based solid electrolytes like Li10GeP2S12 reach room-temperature lithium ionic conductivity of 12 mS/cm, exceeding liquid organic electrolytes. However, they react violently with ambient moisture to produce hazardous hydrogen sulfide (H2S) gas, requiring inert argon processing atmospheres.",
-      "embedding_text": "[Context: Materials Science > Solid-State Batteries > Sulfides] Sulfide-based solid electrolytes like Li10GeP2S12 reach room-temperature lithium ionic conductivity of 12 mS/cm, exceeding liquid organic electrolytes. However, they react violently with ambient moisture to produce hazardous hydrogen sulfide (H2S) gas, requiring inert argon processing atmospheres."
+      "chunk_id": "chunk_h100_sxm",
+      "source_url": "https://developer.nvidia.com/h100",
+      "page_title": "NVIDIA H100 SXM5 Tensor Core GPU",
+      "heading_path": "Hardware > Data Center GPUs > Hopper",
+      "raw_content": "The NVIDIA H100 SXM5 GPU is fabricated on TSMC 4N using the GH100 die, offering 80 GB HBM3 memory at 3.35 TB/s bandwidth and a Transformer Engine that dynamically switches between FP8 and FP16 precision for 3958 TFLOPS sparse FP8.",
+      "embedding_text": "[Context: Hardware > Data Center GPUs > Hopper] The NVIDIA H100 SXM5 GPU is fabricated on TSMC 4N using the GH100 die, offering 80 GB HBM3 memory at 3.35 TB/s bandwidth and a Transformer Engine that dynamically switches between FP8 and FP16 precision for 3958 TFLOPS sparse FP8."
     },
     {
-      "chunk_id": "chunk_oxide_electrolyte",
-      "source_url": "https://nature.com/articles/oxide-garnet-cells",
-      "page_title": "Oxide Garnet LLZO Solid Electrolyte Stability",
-      "heading_path": "Materials Science > Solid-State Batteries > Oxides",
-      "raw_content": "Garnet-type oxide electrolytes such as LLZO (Li7La3Zr2O12) provide exceptional air stability and broad electrochemical stability windows. Their primary commercialization challenge is high solid-solid interfacial resistance against lithium metal anodes and ceramic brittleness during high-throughput roll-to-roll calendering.",
-      "embedding_text": "[Context: Materials Science > Solid-State Batteries > Oxides] Garnet-type oxide electrolytes such as LLZO (Li7La3Zr2O12) provide exceptional air stability and broad electrochemical stability windows. Their primary commercialization challenge is high solid-solid interfacial resistance against lithium metal anodes and ceramic brittleness during high-throughput roll-to-roll calendering."
+      "chunk_id": "chunk_l40s_pcie",
+      "source_url": "https://developer.nvidia.com/l40s",
+      "page_title": "NVIDIA L40S PCIe Accelerator",
+      "heading_path": "Hardware > Data Center GPUs > Ada Lovelace",
+      "raw_content": "The NVIDIA L40S is a passive dual-slot PCIe Gen4 accelerator based on AD102 with 48 GB GDDR6 ECC memory at 864 GB/s bandwidth, designed for multi-modal inference without requiring NVLink or liquid cooling.",
+      "embedding_text": "[Context: Hardware > Data Center GPUs > Ada Lovelace] The NVIDIA L40S is a passive dual-slot PCIe Gen4 accelerator based on AD102 with 48 GB GDDR6 ECC memory at 864 GB/s bandwidth, designed for multi-modal inference without requiring NVLink or liquid cooling."
     },
     {
-      "chunk_id": "chunk_mcp_protocol_arch",
-      "source_url": "https://spec.modelcontextprotocol.io/architecture",
-      "page_title": "Model Context Protocol Client-Server Architecture",
-      "heading_path": "Standards > Model Context Protocol > Architecture",
-      "raw_content": "The Model Context Protocol (MCP) defines an open standard using JSON-RPC 2.0 to connect LLM host clients to modular tool servers. MCP servers expose three fundamental primitives: Prompts (templated workflows), Resources (read-only documents and data), and Tools (executable functions with JSON schemas).",
-      "embedding_text": "[Context: Standards > Model Context Protocol > Architecture] The Model Context Protocol (MCP) defines an open standard using JSON-RPC 2.0 to connect LLM host clients to modular tool servers. MCP servers expose three fundamental primitives: Prompts (templated workflows), Resources (read-only documents and data), and Tools (executable functions with JSON schemas)."
-    },
-    {
-      "chunk_id": "chunk_mcp_transports",
-      "source_url": "https://spec.modelcontextprotocol.io/transports",
-      "page_title": "Model Context Protocol Transports",
-      "heading_path": "Standards > Model Context Protocol > Transports",
-      "raw_content": "MCP 1.0 supports two standard communication transports: stdio (standard input/output for local spawned child processes) and Server-Sent Events (SSE) over HTTP for remote networked services with bidirectional JSON-RPC messaging.",
-      "embedding_text": "[Context: Standards > Model Context Protocol > Transports] MCP 1.0 supports two standard communication transports: stdio (standard input/output for local spawned child processes) and Server-Sent Events (SSE) over HTTP for remote networked services with bidirectional JSON-RPC messaging."
-    },
-    {
-      "chunk_id": "chunk_deepseek_mla",
-      "source_url": "https://arxiv.org/abs/2405.04434",
-      "page_title": "DeepSeek Multi-Head Latent Attention",
-      "heading_path": "Transformer Architectures > Attention > MLA",
-      "raw_content": "Multi-Head Latent Attention (MLA) in DeepSeek-V2 compresses keys and values into a single low-dimensional latent vector via low-rank projection matrix W_DKV. This technique reduces the runtime KV cache size by 93.3% during autoregressive decoding while preserving full multi-head expressive capacity.",
-      "embedding_text": "[Context: Transformer Architectures > Attention > MLA] Multi-Head Latent Attention (MLA) in DeepSeek-V2 compresses keys and values into a single low-dimensional latent vector via low-rank projection matrix W_DKV. This technique reduces the runtime KV cache size by 93.3% during autoregressive decoding while preserving full multi-head expressive capacity."
-    },
-    {
-      "chunk_id": "chunk_deepseek_decoupled_rope",
-      "source_url": "https://arxiv.org/abs/2405.04434",
-      "page_title": "Decoupled Rotary Position Embedding in MLA",
-      "heading_path": "Transformer Architectures > Positional Embeddings > Decoupled RoPE",
-      "raw_content": "Because standard Rotary Position Embeddings (RoPE) are incompatible with low-rank matrix absorption across attention heads, MLA employs Decoupled RoPE: queries and keys carry a separate positional sub-vector that bypasses compression, preserving positional sensitivity over 128k context windows.",
-      "embedding_text": "[Context: Transformer Architectures > Positional Embeddings > Decoupled RoPE] Because standard Rotary Position Embeddings (RoPE) are incompatible with low-rank matrix absorption across attention heads, MLA employs Decoupled RoPE: queries and keys carry a separate positional sub-vector that bypasses compression, preserving positional sensitivity over 128k context windows."
+      "chunk_id": "chunk_apple_m3_max",
+      "source_url": "https://apple.com/macbook-pro/specs",
+      "page_title": "Apple M3 Max Unified Memory Architecture",
+      "heading_path": "Hardware > Apple Silicon > M3 Series",
+      "raw_content": "Apple M3 Max uses a unified memory architecture with up to 128 GB LPDDR5 across a 512-bit memory interface delivering 400 GB/s bandwidth, allowing local LLMs up to 70B parameters at 4-bit quantization to run without discrete GPU VRAM.",
+      "embedding_text": "[Context: Hardware > Apple Silicon > M3 Series] Apple M3 Max uses a unified memory architecture with up to 128 GB LPDDR5 across a 512-bit memory interface delivering 400 GB/s bandwidth, allowing local LLMs up to 70B parameters at 4-bit quantization to run without discrete GPU VRAM."
     },
     {
       "chunk_id": "chunk_loihi2_neuromorphic",
@@ -106,6 +81,534 @@
       "embedding_text": "[Context: Edge Hardware > Neuromorphic Computing > SpiNNaker2] SpiNNaker2 integrates 152 ARM Cortex-M4F cores with custom hardware accelerators for machine learning and event-based synaptic updates. It relies on a custom packet-switched Network-on-Chip (NoC) to route spike events with microsecond multicast latencies across robotic sensor networks."
     },
     {
+      "chunk_id": "chunk_truenorth_ibm",
+      "source_url": "https://research.ibm.com/truenorth",
+      "page_title": "IBM TrueNorth Neurosynaptic Processor",
+      "heading_path": "Edge Hardware > Neuromorphic Computing > TrueNorth",
+      "raw_content": "IBM TrueNorth comprises 4096 neurosynaptic cores totaling 1 million digital neurons and 256 million non-plastic synapses on a 28nm CMOS process, operating on a 1 kHz global synchronization tick rather than on-chip STDP learning.",
+      "embedding_text": "[Context: Edge Hardware > Neuromorphic Computing > TrueNorth] IBM TrueNorth comprises 4096 neurosynaptic cores totaling 1 million digital neurons and 256 million non-plastic synapses on a 28nm CMOS process, operating on a 1 kHz global synchronization tick rather than on-chip STDP learning."
+    },
+    {
+      "chunk_id": "chunk_jetson_orin_nano",
+      "source_url": "https://developer.nvidia.com/embedded/jetson-orin-nano",
+      "page_title": "Jetson Orin Nano Edge AI Module",
+      "heading_path": "Edge Hardware > Embedded GPUs > Orin",
+      "raw_content": "The Jetson Orin Nano 8GB module combines a 1024-core Ampere GPU with 32 Tensor cores and a 6-core Arm Cortex-A78AE CPU, delivering 40 sparse INT8 TOPS within a 7W to 15W power envelope.",
+      "embedding_text": "[Context: Edge Hardware > Embedded GPUs > Orin] The Jetson Orin Nano 8GB module combines a 1024-core Ampere GPU with 32 Tensor cores and a 6-core Arm Cortex-A78AE CPU, delivering 40 sparse INT8 TOPS within a 7W to 15W power envelope."
+    },
+    {
+      "chunk_id": "chunk_tpu_v5e",
+      "source_url": "https://cloud.google.com/tpu/docs/v5e",
+      "page_title": "Google Cloud TPU v5e Architecture",
+      "heading_path": "Hardware > Data Center Accelerators > TPU",
+      "raw_content": "Each Cloud TPU v5e chip provides 197 TFLOPS BF16 and 393 TOPS INT8 with 16 GB HBM at 819 GB/s, interconnected via a 2D torus ICI topology at 400 GB/s per chip for cost-efficient LLM serving.",
+      "embedding_text": "[Context: Hardware > Data Center Accelerators > TPU] Each Cloud TPU v5e chip provides 197 TFLOPS BF16 and 393 TOPS INT8 with 16 GB HBM at 819 GB/s, interconnected via a 2D torus ICI topology at 400 GB/s per chip for cost-efficient LLM serving."
+    },
+    {
+      "chunk_id": "chunk_mi300x_amd",
+      "source_url": "https://amd.com/en/products/accelerators/instinct/mi300/mi300x",
+      "page_title": "AMD Instinct MI300X CDNA 3 GPU",
+      "heading_path": "Hardware > Data Center GPUs > CDNA 3",
+      "raw_content": "The AMD Instinct MI300X integrates 8 XCD chiplets and 8 stacks of HBM3 totaling 192 GB memory with 5.3 TB/s peak bandwidth, enabling single-GPU inference of 70B-parameter FP16 models without tensor parallelism.",
+      "embedding_text": "[Context: Hardware > Data Center GPUs > CDNA 3] The AMD Instinct MI300X integrates 8 XCD chiplets and 8 stacks of HBM3 totaling 192 GB memory with 5.3 TB/s peak bandwidth, enabling single-GPU inference of 70B-parameter FP16 models without tensor parallelism."
+    },
+    {
+      "chunk_id": "chunk_qlora_vram_opt",
+      "source_url": "https://huggingface.co/blog/qlora-memory",
+      "page_title": "QLoRA Memory Optimization on Consumer GPUs",
+      "heading_path": "Machine Learning > Parameter-Efficient Tuning > QLoRA",
+      "raw_content": "QLoRA introduces 4-bit NormalFloat (NF4) quantization and double quantization to compress base model weights. To fine-tune a 3B parameter model on a 6GB VRAM GPU, paged_adamw_8bit is essential to page memory between GPU and CPU during optimizer spikes, preventing Out-Of-Memory errors.",
+      "embedding_text": "[Context: Machine Learning > Parameter-Efficient Tuning > QLoRA] QLoRA introduces 4-bit NormalFloat (NF4) quantization and double quantization to compress base model weights. To fine-tune a 3B parameter model on a 6GB VRAM GPU, paged_adamw_8bit is essential to page memory between GPU and CPU during optimizer spikes, preventing Out-Of-Memory errors."
+    },
+    {
+      "chunk_id": "chunk_qlora_double_quant",
+      "source_url": "https://arxiv.org/abs/2305.14314",
+      "page_title": "QLoRA Double Quantization Overhead",
+      "heading_path": "Machine Learning > Parameter-Efficient Tuning > QLoRA",
+      "raw_content": "Double quantization in QLoRA quantizes the 32-bit quantization constants of each 64-parameter block into 8-bit floats with a second-level blocksize of 256, reducing metadata overhead from 0.5 bits per parameter down to 0.127 bits per parameter.",
+      "embedding_text": "[Context: Machine Learning > Parameter-Efficient Tuning > QLoRA] Double quantization in QLoRA quantizes the 32-bit quantization constants of each 64-parameter block into 8-bit floats with a second-level blocksize of 256, reducing metadata overhead from 0.5 bits per parameter down to 0.127 bits per parameter."
+    },
+    {
+      "chunk_id": "chunk_lora_rank_alpha",
+      "source_url": "https://arxiv.org/abs/2106.09685",
+      "page_title": "LoRA Low-Rank Adaptation Mechanics",
+      "heading_path": "Machine Learning > Parameter-Efficient Tuning > LoRA",
+      "raw_content": "LoRA freezes pretrained weights W0 and injects trainable rank decomposition matrices B*A scaled by alpha/r. Unlike QLoRA, standard 16-bit LoRA keeps W0 in BF16/FP16, requiring roughly 2 bytes per base parameter plus optimizer states for adapters.",
+      "embedding_text": "[Context: Machine Learning > Parameter-Efficient Tuning > LoRA] LoRA freezes pretrained weights W0 and injects trainable rank decomposition matrices B*A scaled by alpha/r. Unlike QLoRA, standard 16-bit LoRA keeps W0 in BF16/FP16, requiring roughly 2 bytes per base parameter plus optimizer states for adapters."
+    },
+    {
+      "chunk_id": "chunk_dora_weight_decomp",
+      "source_url": "https://arxiv.org/abs/2402.09353",
+      "page_title": "DoRA Weight-Decomposed Low-Rank Adaptation",
+      "heading_path": "Machine Learning > Parameter-Efficient Tuning > DoRA",
+      "raw_content": "DoRA decomposes pretrained weights into a scalar magnitude vector m and a directional matrix V, applying LoRA updates only to the directional component. This bridges the accuracy gap between LoRA and full fine-tuning without adding inference latency after merging.",
+      "embedding_text": "[Context: Machine Learning > Parameter-Efficient Tuning > DoRA] DoRA decomposes pretrained weights into a scalar magnitude vector m and a directional matrix V, applying LoRA updates only to the directional component. This bridges the accuracy gap between LoRA and full fine-tuning without adding inference latency after merging."
+    },
+    {
+      "chunk_id": "chunk_grad_checkpointing",
+      "source_url": "https://pytorch.org/docs/stable/checkpoint.html",
+      "page_title": "Activation Checkpointing Memory-Compute Tradeoff",
+      "heading_path": "Machine Learning > Training Optimization > Memory",
+      "raw_content": "Gradient checkpointing discards intermediate forward activations in transformer layers and recomputes them during the backward pass, cutting activation memory by 60% to 75% at the cost of roughly 25% to 33% additional compute.",
+      "embedding_text": "[Context: Machine Learning > Training Optimization > Memory] Gradient checkpointing discards intermediate forward activations in transformer layers and recomputes them during the backward pass, cutting activation memory by 60% to 75% at the cost of roughly 25% to 33% additional compute."
+    },
+    {
+      "chunk_id": "chunk_bitnet_b158_arch",
+      "source_url": "https://arxiv.org/abs/2402.17764",
+      "page_title": "BitNet b1.58 1-bit LLM Architecture",
+      "heading_path": "Neural Architectures > Quantization > Ternary LLMs",
+      "raw_content": "BitNet b1.58 quantizes weight matrices to ternary values {-1, 0, 1} using absolute maximum (absmax) quantization. Consequently, matrix multiplications in dense layers are replaced by integer additions and subtractions, slashing matrix compute energy by 71.4% compared to FP16 baselines.",
+      "embedding_text": "[Context: Neural Architectures > Quantization > Ternary LLMs] BitNet b1.58 quantizes weight matrices to ternary values {-1, 0, 1} using absolute maximum (absmax) quantization. Consequently, matrix multiplications in dense layers are replaced by integer additions and subtractions, slashing matrix compute energy by 71.4% compared to FP16 baselines."
+    },
+    {
+      "chunk_id": "chunk_bitnet_activations",
+      "source_url": "https://arxiv.org/abs/2402.17764",
+      "page_title": "BitNet b1.58 Activation Quantization",
+      "heading_path": "Neural Architectures > Quantization > Ternary LLMs",
+      "raw_content": "In BitNet b1.58, activations are quantized per-token to 8-bit integers (INT8) using absmax scaling into [-128, 127] without zero-point shifting, enabling standard SubLN normalization before every linear projection.",
+      "embedding_text": "[Context: Neural Architectures > Quantization > Ternary LLMs] In BitNet b1.58, activations are quantized per-token to 8-bit integers (INT8) using absmax scaling into [-128, 127] without zero-point shifting, enabling standard SubLN normalization before every linear projection."
+    },
+    {
+      "chunk_id": "chunk_bitnet_cpp_kernels",
+      "source_url": "https://github.com/microsoft/BitNet",
+      "page_title": "bitnet.cpp Ternary Inference Kernels",
+      "heading_path": "Neural Architectures > Quantization > Inference Kernels",
+      "raw_content": "bitnet.cpp implements lookup-table (LUT) kernels such as TL1 and TL2 that pack four ternary weights into a single byte and execute matrix-vector products on CPUs without floating-point multipliers, achieving 2.3x to 6.1x speedup on x86 and ARM.",
+      "embedding_text": "[Context: Neural Architectures > Quantization > Inference Kernels] bitnet.cpp implements lookup-table (LUT) kernels such as TL1 and TL2 that pack four ternary weights into a single byte and execute matrix-vector products on CPUs without floating-point multipliers, achieving 2.3x to 6.1x speedup on x86 and ARM."
+    },
+    {
+      "chunk_id": "chunk_gptq_hessian",
+      "source_url": "https://arxiv.org/abs/2210.17323",
+      "page_title": "GPTQ Post-Training Weight Quantization",
+      "heading_path": "Neural Architectures > Quantization > PTQ",
+      "raw_content": "GPTQ performs one-shot post-training quantization to 4-bit or 3-bit integers by sequentially rounding weights and compensating errors using the inverse Hessian of the layer-wise squared reconstruction error on a small calibration set.",
+      "embedding_text": "[Context: Neural Architectures > Quantization > PTQ] GPTQ performs one-shot post-training quantization to 4-bit or 3-bit integers by sequentially rounding weights and compensating errors using the inverse Hessian of the layer-wise squared reconstruction error on a small calibration set."
+    },
+    {
+      "chunk_id": "chunk_awq_salient",
+      "source_url": "https://arxiv.org/abs/2306.00978",
+      "page_title": "AWQ Activation-Aware Weight Quantization",
+      "heading_path": "Neural Architectures > Quantization > PTQ",
+      "raw_content": "AWQ observes that roughly 1% of salient weight channels carry disproportionate activation magnitudes. Instead of mixed-precision storage, AWQ applies per-channel scaling derived from activation distributions to protect salient weights before uniform INT4 quantization.",
+      "embedding_text": "[Context: Neural Architectures > Quantization > PTQ] AWQ observes that roughly 1% of salient weight channels carry disproportionate activation magnitudes. Instead of mixed-precision storage, AWQ applies per-channel scaling derived from activation distributions to protect salient weights before uniform INT4 quantization."
+    },
+    {
+      "chunk_id": "chunk_gguf_k_quants",
+      "source_url": "https://github.com/ggerganov/llama.cpp",
+      "page_title": "GGUF K-Quant Block Formats",
+      "heading_path": "Local Inference > Quantization > GGUF",
+      "raw_content": "GGUF Q4_K_M uses super-blocks of 256 weights split into 8 sub-blocks of 32 weights with 6-bit scales and mins, allocating 6-bit precision to attention_v and feed_forward_down tensors for an average of ~4.85 bits per weight.",
+      "embedding_text": "[Context: Local Inference > Quantization > GGUF] GGUF Q4_K_M uses super-blocks of 256 weights split into 8 sub-blocks of 32 weights with 6-bit scales and mins, allocating 6-bit precision to attention_v and feed_forward_down tensors for an average of ~4.85 bits per weight."
+    },
+    {
+      "chunk_id": "chunk_smoothquant_w8a8",
+      "source_url": "https://arxiv.org/abs/2211.10438",
+      "page_title": "SmoothQuant W8A8 Inference",
+      "heading_path": "Neural Architectures > Quantization > W8A8",
+      "raw_content": "SmoothQuant migrates quantization difficulty from activations with extreme outlier channels into weights via a mathematically equivalent per-channel smoothing factor s, enabling lossless INT8 matrix multiplication (W8A8) on Tensor Cores.",
+      "embedding_text": "[Context: Neural Architectures > Quantization > W8A8] SmoothQuant migrates quantization difficulty from activations with extreme outlier channels into weights via a mathematically equivalent per-channel smoothing factor s, enabling lossless INT8 matrix multiplication (W8A8) on Tensor Cores."
+    },
+    {
+      "chunk_id": "chunk_dpo_alignment",
+      "source_url": "https://arxiv.org/abs/2305.18290",
+      "page_title": "Direct Preference Optimization (DPO)",
+      "heading_path": "Machine Learning > Alignment > Preference Tuning",
+      "raw_content": "DPO eliminates the explicit reward model and PPO loop of RLHF by reparameterizing the Bradley-Terry preference objective directly in terms of the policy and a frozen reference policy log-ratio scaled by beta.",
+      "embedding_text": "[Context: Machine Learning > Alignment > Preference Tuning] DPO eliminates the explicit reward model and PPO loop of RLHF by reparameterizing the Bradley-Terry preference objective directly in terms of the policy and a frozen reference policy log-ratio scaled by beta."
+    },
+    {
+      "chunk_id": "chunk_unsloth_triton",
+      "source_url": "https://docs.unsloth.ai/architecture",
+      "page_title": "Unsloth Custom Triton Kernels",
+      "heading_path": "Machine Learning > Parameter-Efficient Tuning > Kernels",
+      "raw_content": "Unsloth rewrites RoPE, RMSNorm, Cross-Entropy, and LoRA backward passes in hand-tuned OpenAI Triton kernels, reducing VRAM usage by ~70% and doubling fine-tuning throughput without approximations.",
+      "embedding_text": "[Context: Machine Learning > Parameter-Efficient Tuning > Kernels] Unsloth rewrites RoPE, RMSNorm, Cross-Entropy, and LoRA backward passes in hand-tuned OpenAI Triton kernels, reducing VRAM usage by ~70% and doubling fine-tuning throughput without approximations."
+    },
+    {
+      "chunk_id": "chunk_kv_cache_budget",
+      "source_url": "https://ollama.com/docs/memory-profiling",
+      "page_title": "KV Cache Sizing and VRAM Budgeting",
+      "heading_path": "Local Inference > Memory Allocation > KV Cache",
+      "raw_content": "For a 3B parameter transformer with a 4,096-token context window at 16-bit precision, the key-value cache requires approximately 1.0 GB of VRAM. Combined with 2.0 GB for Q4_K_M model weights and 1.2 GB for the CUDA driver context, total VRAM consumption reaches ~4.2 GB.",
+      "embedding_text": "[Context: Local Inference > Memory Allocation > KV Cache] For a 3B parameter transformer with a 4,096-token context window at 16-bit precision, the key-value cache requires approximately 1.0 GB of VRAM. Combined with 2.0 GB for Q4_K_M model weights and 1.2 GB for the CUDA driver context, total VRAM consumption reaches ~4.2 GB."
+    },
+    {
+      "chunk_id": "chunk_deepseek_mla",
+      "source_url": "https://arxiv.org/abs/2405.04434",
+      "page_title": "DeepSeek Multi-Head Latent Attention",
+      "heading_path": "Transformer Architectures > Attention > MLA",
+      "raw_content": "Multi-Head Latent Attention (MLA) in DeepSeek-V2 compresses keys and values into a single low-dimensional latent vector via low-rank projection matrix W_DKV. This technique reduces the runtime KV cache size by 93.3% during autoregressive decoding while preserving full multi-head expressive capacity.",
+      "embedding_text": "[Context: Transformer Architectures > Attention > MLA] Multi-Head Latent Attention (MLA) in DeepSeek-V2 compresses keys and values into a single low-dimensional latent vector via low-rank projection matrix W_DKV. This technique reduces the runtime KV cache size by 93.3% during autoregressive decoding while preserving full multi-head expressive capacity."
+    },
+    {
+      "chunk_id": "chunk_deepseek_decoupled_rope",
+      "source_url": "https://arxiv.org/abs/2405.04434",
+      "page_title": "Decoupled Rotary Position Embedding in MLA",
+      "heading_path": "Transformer Architectures > Positional Embeddings > Decoupled RoPE",
+      "raw_content": "Because standard Rotary Position Embeddings (RoPE) are incompatible with low-rank matrix absorption across attention heads, MLA employs Decoupled RoPE: queries and keys carry a separate positional sub-vector that bypasses compression, preserving positional sensitivity over 128k context windows.",
+      "embedding_text": "[Context: Transformer Architectures > Positional Embeddings > Decoupled RoPE] Because standard Rotary Position Embeddings (RoPE) are incompatible with low-rank matrix absorption across attention heads, MLA employs Decoupled RoPE: queries and keys carry a separate positional sub-vector that bypasses compression, preserving positional sensitivity over 128k context windows."
+    },
+    {
+      "chunk_id": "chunk_gqa_ainslie",
+      "source_url": "https://arxiv.org/abs/2305.13245",
+      "page_title": "Grouped-Query Attention (GQA)",
+      "heading_path": "Transformer Architectures > Attention > GQA",
+      "raw_content": "Grouped-Query Attention partitions Q query heads into G groups, sharing a single key and value head per group. GQA interpolates between Multi-Head Attention (G=H) and Multi-Query Attention (G=1), shrinking KV cache memory linearly by H/G.",
+      "embedding_text": "[Context: Transformer Architectures > Attention > GQA] Grouped-Query Attention partitions Q query heads into G groups, sharing a single key and value head per group. GQA interpolates between Multi-Head Attention (G=H) and Multi-Query Attention (G=1), shrinking KV cache memory linearly by H/G."
+    },
+    {
+      "chunk_id": "chunk_mqa_shazeer",
+      "source_url": "https://arxiv.org/abs/1911.02150",
+      "page_title": "Multi-Query Attention (MQA)",
+      "heading_path": "Transformer Architectures > Attention > MQA",
+      "raw_content": "Multi-Query Attention shares a single key head and a single value head across all query heads. While it drastically lowers memory-bandwidth pressure during incremental decoding, it can slightly degrade perplexity compared to MHA or GQA.",
+      "embedding_text": "[Context: Transformer Architectures > Attention > MQA] Multi-Query Attention shares a single key head and a single value head across all query heads. While it drastically lowers memory-bandwidth pressure during incremental decoding, it can slightly degrade perplexity compared to MHA or GQA."
+    },
+    {
+      "chunk_id": "chunk_flash_attention_2",
+      "source_url": "https://arxiv.org/abs/2307.08691",
+      "page_title": "FlashAttention-2 IO-Aware Tiling",
+      "heading_path": "Transformer Architectures > Attention > Kernels",
+      "raw_content": "FlashAttention-2 tiles Q, K, and V blocks in GPU SRAM and computes online softmax rescaling without materializing the N x N attention matrix in HBM, achieving 2x speedup over FlashAttention-1 via improved warp-level work partitioning.",
+      "embedding_text": "[Context: Transformer Architectures > Attention > Kernels] FlashAttention-2 tiles Q, K, and V blocks in GPU SRAM and computes online softmax rescaling without materializing the N x N attention matrix in HBM, achieving 2x speedup over FlashAttention-1 via improved warp-level work partitioning."
+    },
+    {
+      "chunk_id": "chunk_paged_attention_vllm",
+      "source_url": "https://arxiv.org/abs/2309.06180",
+      "page_title": "PagedAttention and vLLM Memory Management",
+      "heading_path": "Inference Systems > Serving > vLLM",
+      "raw_content": "PagedAttention partitions each request's KV cache into non-contiguous fixed-size blocks (e.g., 16 tokens per block) mapped via a block table, eliminating internal and external fragmentation and enabling Copy-on-Write prefix sharing across beam search.",
+      "embedding_text": "[Context: Inference Systems > Serving > vLLM] PagedAttention partitions each request's KV cache into non-contiguous fixed-size blocks (e.g., 16 tokens per block) mapped via a block table, eliminating internal and external fragmentation and enabling Copy-on-Write prefix sharing across beam search."
+    },
+    {
+      "chunk_id": "chunk_continuous_batching",
+      "source_url": "https://www.usenix.org/conference/osdi22/presentation/yu",
+      "page_title": "Iteration-Level Continuous Batching (Orca)",
+      "heading_path": "Inference Systems > Scheduling > Continuous Batching",
+      "raw_content": "Unlike static request-level batching that waits for the longest sequence to emit EOS, iteration-level continuous batching inserts newly arrived requests and evicts finished sequences at every decoding step, boosting GPU utilization by 2x to 4x.",
+      "embedding_text": "[Context: Inference Systems > Scheduling > Continuous Batching] Unlike static request-level batching that waits for the longest sequence to emit EOS, iteration-level continuous batching inserts newly arrived requests and evicts finished sequences at every decoding step, boosting GPU utilization by 2x to 4x."
+    },
+    {
+      "chunk_id": "chunk_speculative_decoding",
+      "source_url": "https://arxiv.org/abs/2211.17192",
+      "page_title": "Speculative Decoding Lossless Acceleration",
+      "heading_path": "Inference Systems > Decoding > Speculative Decoding",
+      "raw_content": "Speculative decoding uses a small draft model to propose gamma candidate tokens autoregressively, then verifies all gamma+1 positions in parallel with the target model using rejection sampling that guarantees an identical output distribution.",
+      "embedding_text": "[Context: Inference Systems > Decoding > Speculative Decoding] Speculative decoding uses a small draft model to propose gamma candidate tokens autoregressively, then verifies all gamma+1 positions in parallel with the target model using rejection sampling that guarantees an identical output distribution."
+    },
+    {
+      "chunk_id": "chunk_chunked_prefill",
+      "source_url": "https://arxiv.org/abs/2308.16369",
+      "page_title": "Sarathi Chunked Prefill Scheduling",
+      "heading_path": "Inference Systems > Scheduling > Chunked Prefill",
+      "raw_content": "Chunked prefill splits long prompt prefill phases into fixed-size token chunks and piggybacks ongoing decode tokens into the same forward pass, preventing long prompts from stalling inter-token latency (ITL) for concurrent users.",
+      "embedding_text": "[Context: Inference Systems > Scheduling > Chunked Prefill] Chunked prefill splits long prompt prefill phases into fixed-size token chunks and piggybacks ongoing decode tokens into the same forward pass, preventing long prompts from stalling inter-token latency (ITL) for concurrent users."
+    },
+    {
+      "chunk_id": "chunk_ring_attention",
+      "source_url": "https://arxiv.org/abs/2310.01889",
+      "page_title": "Ring Attention for Million-Token Contexts",
+      "heading_path": "Transformer Architectures > Distributed > Ring Attention",
+      "raw_content": "Ring Attention distributes sequence blocks across multiple devices arranged in a logical ring, overlapping KV block communication with FlashAttention block computation so context length scales linearly with device count.",
+      "embedding_text": "[Context: Transformer Architectures > Distributed > Ring Attention] Ring Attention distributes sequence blocks across multiple devices arranged in a logical ring, overlapping KV block communication with FlashAttention block computation so context length scales linearly with device count."
+    },
+    {
+      "chunk_id": "chunk_rope_yarn",
+      "source_url": "https://arxiv.org/abs/2309.00071",
+      "page_title": "YaRN Context Window Extension",
+      "heading_path": "Transformer Architectures > Positional Embeddings > YaRN",
+      "raw_content": "YaRN (Yet another RoPE extensioN) combines NTK-by-parts frequency interpolation with attention temperature scaling sqrt(1/t), extending pretrained 4k context models to 64k or 128k tokens with minimal fine-tuning steps.",
+      "embedding_text": "[Context: Transformer Architectures > Positional Embeddings > YaRN] YaRN (Yet another RoPE extensioN) combines NTK-by-parts frequency interpolation with attention temperature scaling sqrt(1/t), extending pretrained 4k context models to 64k or 128k tokens with minimal fine-tuning steps."
+    },
+    {
+      "chunk_id": "chunk_sulfide_electrolyte",
+      "source_url": "https://nature.com/articles/solid-state-batteries",
+      "page_title": "Sulfide Solid Electrolyte Ionic Conductivity",
+      "heading_path": "Materials Science > Solid-State Batteries > Sulfides",
+      "raw_content": "Sulfide-based solid electrolytes like Li10GeP2S12 reach room-temperature lithium ionic conductivity of 12 mS/cm, exceeding liquid organic electrolytes. However, they react violently with ambient moisture to produce hazardous hydrogen sulfide (H2S) gas, requiring inert argon processing atmospheres.",
+      "embedding_text": "[Context: Materials Science > Solid-State Batteries > Sulfides] Sulfide-based solid electrolytes like Li10GeP2S12 reach room-temperature lithium ionic conductivity of 12 mS/cm, exceeding liquid organic electrolytes. However, they react violently with ambient moisture to produce hazardous hydrogen sulfide (H2S) gas, requiring inert argon processing atmospheres."
+    },
+    {
+      "chunk_id": "chunk_argyrodite_li6ps5cl",
+      "source_url": "https://pubs.acs.org/doi/argyrodite-electrolytes",
+      "page_title": "Argyrodite Li6PS5Cl Cold-Pressing Properties",
+      "heading_path": "Materials Science > Solid-State Batteries > Sulfides",
+      "raw_content": "Lithium argyrodite (Li6PS5Cl) achieves 3 to 5 mS/cm ionic conductivity and exhibits low Young's modulus (~22 GPa), enabling dense pellet fabrication via room-temperature cold-pressing without high-temperature sintering.",
+      "embedding_text": "[Context: Materials Science > Solid-State Batteries > Sulfides] Lithium argyrodite (Li6PS5Cl) achieves 3 to 5 mS/cm ionic conductivity and exhibits low Young's modulus (~22 GPa), enabling dense pellet fabrication via room-temperature cold-pressing without high-temperature sintering."
+    },
+    {
+      "chunk_id": "chunk_oxide_electrolyte",
+      "source_url": "https://nature.com/articles/oxide-garnet-cells",
+      "page_title": "Oxide Garnet LLZO Solid Electrolyte Stability",
+      "heading_path": "Materials Science > Solid-State Batteries > Oxides",
+      "raw_content": "Garnet-type oxide electrolytes such as LLZO (Li7La3Zr2O12) provide exceptional air stability and broad electrochemical stability windows. Their primary commercialization challenge is high solid-solid interfacial resistance against lithium metal anodes and ceramic brittleness during high-throughput roll-to-roll calendering.",
+      "embedding_text": "[Context: Materials Science > Solid-State Batteries > Oxides] Garnet-type oxide electrolytes such as LLZO (Li7La3Zr2O12) provide exceptional air stability and broad electrochemical stability windows. Their primary commercialization challenge is high solid-solid interfacial resistance against lithium metal anodes and ceramic brittleness during high-throughput roll-to-roll calendering."
+    },
+    {
+      "chunk_id": "chunk_llzo_sintering",
+      "source_url": "https://sciencedirect.com/science/article/llzo-sintering",
+      "page_title": "LLZO High-Temperature Sintering Challenges",
+      "heading_path": "Materials Science > Solid-State Batteries > Oxides",
+      "raw_content": "Cubic LLZO requires sintering at 1050\u00b0C to 1200\u00b0C to achieve >95% relative density, which causes volatile lithium loss and forces co-sintering compromises with Ni-rich NMC cathodes due to interdiffusion.",
+      "embedding_text": "[Context: Materials Science > Solid-State Batteries > Oxides] Cubic LLZO requires sintering at 1050\u00b0C to 1200\u00b0C to achieve >95% relative density, which causes volatile lithium loss and forces co-sintering compromises with Ni-rich NMC cathodes due to interdiffusion."
+    },
+    {
+      "chunk_id": "chunk_halide_electrolytes",
+      "source_url": "https://nature.com/articles/halide-solid-electrolytes",
+      "page_title": "Halide Solid Electrolytes for High-Voltage Cathodes",
+      "heading_path": "Materials Science > Solid-State Batteries > Halides",
+      "raw_content": "Chloride and bromide halide electrolytes such as Li3YCl6 and Li3InCl6 combine ~1 mS/cm conductivity with oxidative stability above 4.3V vs Li/Li+, allowing direct contact with bare NMC811 cathodes without protective coatings.",
+      "embedding_text": "[Context: Materials Science > Solid-State Batteries > Halides] Chloride and bromide halide electrolytes such as Li3YCl6 and Li3InCl6 combine ~1 mS/cm conductivity with oxidative stability above 4.3V vs Li/Li+, allowing direct contact with bare NMC811 cathodes without protective coatings."
+    },
+    {
+      "chunk_id": "chunk_peo_polymer",
+      "source_url": "https://iopscience.iop.org/peo-polymer-ssb",
+      "page_title": "PEO Solid Polymer Electrolyte Limitations",
+      "heading_path": "Materials Science > Solid-State Batteries > Polymers",
+      "raw_content": "Poly(ethylene oxide) (PEO) with LiTFSI salt offers flexible roll-to-roll manufacturability, but its room-temperature ionic conductivity (~10^-5 S/cm) forces cells to operate at 60\u00b0C to 80\u00b0C for acceptable power density.",
+      "embedding_text": "[Context: Materials Science > Solid-State Batteries > Polymers] Poly(ethylene oxide) (PEO) with LiTFSI salt offers flexible roll-to-roll manufacturability, but its room-temperature ionic conductivity (~10^-5 S/cm) forces cells to operate at 60\u00b0C to 80\u00b0C for acceptable power density."
+    },
+    {
+      "chunk_id": "chunk_li_dendrite_pressure",
+      "source_url": "https://nature.com/articles/lithium-dendrite-stack-pressure",
+      "page_title": "Stack Pressure and Lithium Dendrite Penetration",
+      "heading_path": "Materials Science > Solid-State Batteries > Mechanics",
+      "raw_content": "In sulfide all-solid-state batteries, excessive uniaxial stack pressure (>25 MPa) can drive lithium metal creep through grain boundaries and pre-existing micro-cracks, shorting the cell during fast charging.",
+      "embedding_text": "[Context: Materials Science > Solid-State Batteries > Mechanics] In sulfide all-solid-state batteries, excessive uniaxial stack pressure (>25 MPa) can drive lithium metal creep through grain boundaries and pre-existing micro-cracks, shorting the cell during fast charging."
+    },
+    {
+      "chunk_id": "chunk_silicon_anode_ssb",
+      "source_url": "https://science.org/doi/silicon-anode-all-solid-state",
+      "page_title": "99.9% Micro-Silicon Anode in Sulfide Cells",
+      "heading_path": "Materials Science > Solid-State Batteries > Anodes",
+      "raw_content": "Replacing pure lithium foil with a carbon-free 99.9% micro-silicon anode in a sulfide cell eliminates continuous SEI growth in liquid pores, achieving 500 cycles at 80% capacity retention under 5 MPa stack pressure.",
+      "embedding_text": "[Context: Materials Science > Solid-State Batteries > Anodes] Replacing pure lithium foil with a carbon-free 99.9% micro-silicon anode in a sulfide cell eliminates continuous SEI growth in liquid pores, achieving 500 cycles at 80% capacity retention under 5 MPa stack pressure."
+    },
+    {
+      "chunk_id": "chunk_nasicon_latp",
+      "source_url": "https://pubs.acs.org/doi/latp-reduction",
+      "page_title": "LATP NASICON Electrolyte Titanium Reduction",
+      "heading_path": "Materials Science > Solid-State Batteries > Oxides",
+      "raw_content": "Although NASICON-type Li1.3Al0.3Ti1.7(PO4)3 (LATP) exhibits 1 mS/cm bulk conductivity and ambient air stability, Ti4+ reduces to Ti3+ upon direct contact with lithium metal, creating a mixed electronic-ionic conducting interphase that degrades the cell.",
+      "embedding_text": "[Context: Materials Science > Solid-State Batteries > Oxides] Although NASICON-type Li1.3Al0.3Ti1.7(PO4)3 (LATP) exhibits 1 mS/cm bulk conductivity and ambient air stability, Ti4+ reduces to Ti3+ upon direct contact with lithium metal, creating a mixed electronic-ionic conducting interphase that degrades the cell."
+    },
+    {
+      "chunk_id": "chunk_dry_electrode_ptfe",
+      "source_url": "https://sciencedirect.com/science/article/dry-electrode-ssb",
+      "page_title": "Dry Fibrillated PTFE Processing for Sulfide Sheets",
+      "heading_path": "Materials Science > Solid-State Batteries > Manufacturing",
+      "raw_content": "Because polar solvents like NMP chemically decompose sulfide electrolytes, dry electrode processing fibrillates 0.5 wt% PTFE binder under shear mixing to produce freestanding sulfide separator films without solvent drying ovens.",
+      "embedding_text": "[Context: Materials Science > Solid-State Batteries > Manufacturing] Because polar solvents like NMP chemically decompose sulfide electrolytes, dry electrode processing fibrillates 0.5 wt% PTFE binder under shear mixing to produce freestanding sulfide separator films without solvent drying ovens."
+    },
+    {
+      "chunk_id": "chunk_mcp_protocol_arch",
+      "source_url": "https://spec.modelcontextprotocol.io/architecture",
+      "page_title": "Model Context Protocol Client-Server Architecture",
+      "heading_path": "Standards > Model Context Protocol > Architecture",
+      "raw_content": "The Model Context Protocol (MCP) defines an open standard using JSON-RPC 2.0 to connect LLM host clients to modular tool servers. MCP servers expose three fundamental primitives: Prompts (templated workflows), Resources (read-only documents and data), and Tools (executable functions with JSON schemas).",
+      "embedding_text": "[Context: Standards > Model Context Protocol > Architecture] The Model Context Protocol (MCP) defines an open standard using JSON-RPC 2.0 to connect LLM host clients to modular tool servers. MCP servers expose three fundamental primitives: Prompts (templated workflows), Resources (read-only documents and data), and Tools (executable functions with JSON schemas)."
+    },
+    {
+      "chunk_id": "chunk_mcp_transports",
+      "source_url": "https://spec.modelcontextprotocol.io/transports",
+      "page_title": "Model Context Protocol Transports",
+      "heading_path": "Standards > Model Context Protocol > Transports",
+      "raw_content": "MCP 1.0 supports two standard communication transports: stdio (standard input/output for local spawned child processes) and Server-Sent Events (SSE) over HTTP for remote networked services with bidirectional JSON-RPC messaging.",
+      "embedding_text": "[Context: Standards > Model Context Protocol > Transports] MCP 1.0 supports two standard communication transports: stdio (standard input/output for local spawned child processes) and Server-Sent Events (SSE) over HTTP for remote networked services with bidirectional JSON-RPC messaging."
+    },
+    {
+      "chunk_id": "chunk_mcp_streamable_http",
+      "source_url": "https://spec.modelcontextprotocol.io/transports-2025",
+      "page_title": "MCP Streamable HTTP Transport",
+      "heading_path": "Standards > Model Context Protocol > Transports",
+      "raw_content": "The updated Streamable HTTP transport replaces the dual-endpoint HTTP+SSE pattern with a single /mcp endpoint supporting stateless JSON POST responses or optional SSE streaming upgrades, simplifying load balancing behind reverse proxies.",
+      "embedding_text": "[Context: Standards > Model Context Protocol > Transports] The updated Streamable HTTP transport replaces the dual-endpoint HTTP+SSE pattern with a single /mcp endpoint supporting stateless JSON POST responses or optional SSE streaming upgrades, simplifying load balancing behind reverse proxies."
+    },
+    {
+      "chunk_id": "chunk_mcp_sampling",
+      "source_url": "https://spec.modelcontextprotocol.io/sampling",
+      "page_title": "MCP Client-Side Sampling Primitive",
+      "heading_path": "Standards > Model Context Protocol > Sampling",
+      "raw_content": "MCP sampling allows an MCP server to request an LLM completion back through the host client via sampling/createMessage, keeping API keys and human-in-the-loop approval strictly on the host side.",
+      "embedding_text": "[Context: Standards > Model Context Protocol > Sampling] MCP sampling allows an MCP server to request an LLM completion back through the host client via sampling/createMessage, keeping API keys and human-in-the-loop approval strictly on the host side."
+    },
+    {
+      "chunk_id": "chunk_openai_func_calling",
+      "source_url": "https://platform.openai.com/docs/guides/function-calling",
+      "page_title": "OpenAI Function Calling and Structured Outputs",
+      "heading_path": "Agentic AI > Tool Use > OpenAI Function Calling",
+      "raw_content": "OpenAI Function Calling embeds tool JSON schemas in the Chat Completions or Responses API payload, returning tool_calls with call_id values. Unlike MCP, it is an inference-provider API contract rather than a decoupled server discovery protocol.",
+      "embedding_text": "[Context: Agentic AI > Tool Use > OpenAI Function Calling] OpenAI Function Calling embeds tool JSON schemas in the Chat Completions or Responses API payload, returning tool_calls with call_id values. Unlike MCP, it is an inference-provider API contract rather than a decoupled server discovery protocol."
+    },
+    {
+      "chunk_id": "chunk_openai_strict_schema",
+      "source_url": "https://platform.openai.com/docs/guides/structured-outputs",
+      "page_title": "Constrained Decoding with strict=true",
+      "heading_path": "Agentic AI > Tool Use > Structured Outputs",
+      "raw_content": "Setting strict: true on an OpenAI function definition compiles the JSON Schema into a context-free grammar (CFG) mask during decoding, guaranteeing 100% schema adherence at the cost of disallowing open-ended additionalProperties.",
+      "embedding_text": "[Context: Agentic AI > Tool Use > Structured Outputs] Setting strict: true on an OpenAI function definition compiles the JSON Schema into a context-free grammar (CFG) mask during decoding, guaranteeing 100% schema adherence at the cost of disallowing open-ended additionalProperties."
+    },
+    {
+      "chunk_id": "chunk_a2a_protocol",
+      "source_url": "https://google.github.io/A2A",
+      "page_title": "Agent2Agent (A2A) Interoperability Protocol",
+      "heading_path": "Standards > Agent Protocols > A2A",
+      "raw_content": "The Agent2Agent (A2A) protocol complements MCP by standardizing peer-to-peer delegation between opaque autonomous agents using Agent Cards (/.well-known/agent.json) and long-running Task state machines.",
+      "embedding_text": "[Context: Standards > Agent Protocols > A2A] The Agent2Agent (A2A) protocol complements MCP by standardizing peer-to-peer delegation between opaque autonomous agents using Agent Cards (/.well-known/agent.json) and long-running Task state machines."
+    },
+    {
+      "chunk_id": "chunk_langgraph_state",
+      "source_url": "https://langchain-ai.github.io/langgraph",
+      "page_title": "LangGraph Cyclic State Machine Execution",
+      "heading_path": "Agentic AI > Frameworks > LangGraph",
+      "raw_content": "LangGraph models agent loops as a directed cyclic graph over a typed TypedDict state schema, persisting checkpoints at every super-step so interrupted tool executions can resume or rewind.",
+      "embedding_text": "[Context: Agentic AI > Frameworks > LangGraph] LangGraph models agent loops as a directed cyclic graph over a typed TypedDict state schema, persisting checkpoints at every super-step so interrupted tool executions can resume or rewind."
+    },
+    {
+      "chunk_id": "chunk_react_prompting",
+      "source_url": "https://arxiv.org/abs/2210.03629",
+      "page_title": "ReAct Synergizing Reasoning and Acting",
+      "heading_path": "Agentic AI > Reasoning > ReAct",
+      "raw_content": "ReAct interleaves chain-of-thought reasoning traces (Thought) with environment actions (Action) and tool feedback (Observation), reducing hallucinated facts compared to pure chain-of-thought on multi-hop QA.",
+      "embedding_text": "[Context: Agentic AI > Reasoning > ReAct] ReAct interleaves chain-of-thought reasoning traces (Thought) with environment actions (Action) and tool feedback (Observation), reducing hallucinated facts compared to pure chain-of-thought on multi-hop QA."
+    },
+    {
+      "chunk_id": "chunk_tool_bench_eval",
+      "source_url": "https://arxiv.org/abs/2307.16789",
+      "page_title": "ToolBench Multi-Step API Evaluation",
+      "heading_path": "Agentic AI > Evaluation > ToolBench",
+      "raw_content": "ToolBench evaluates LLM agents across 16,000+ real-world REST APIs using Depth-First Search Decision Trees (DFSDT) to recover from failed API calls without getting stuck in greedy linear chains.",
+      "embedding_text": "[Context: Agentic AI > Evaluation > ToolBench] ToolBench evaluates LLM agents across 16,000+ real-world REST APIs using Depth-First Search Decision Trees (DFSDT) to recover from failed API calls without getting stuck in greedy linear chains."
+    },
+    {
+      "chunk_id": "chunk_bm25_okapi",
+      "source_url": "https://en.wikipedia.org/wiki/Okapi_BM25",
+      "page_title": "Okapi BM25 Probabilistic Ranking",
+      "heading_path": "Information Retrieval > Sparse Retrieval > BM25",
+      "raw_content": "Okapi BM25 scores documents using term frequency saturation controlled by parameter k1 (typically 1.2 to 2.0) and document length normalization controlled by b (typically 0.75), weighted by inverse document frequency.",
+      "embedding_text": "[Context: Information Retrieval > Sparse Retrieval > BM25] Okapi BM25 scores documents using term frequency saturation controlled by parameter k1 (typically 1.2 to 2.0) and document length normalization controlled by b (typically 0.75), weighted by inverse document frequency."
+    },
+    {
+      "chunk_id": "chunk_splade_expansion",
+      "source_url": "https://arxiv.org/abs/2107.05720",
+      "page_title": "SPLADE Learned Sparse Lexical Expansion",
+      "heading_path": "Information Retrieval > Sparse Retrieval > SPLADE",
+      "raw_content": "SPLADE projects BERT MLM logits through log(1 + ReLU(x)) with FLOPS regularization to produce sparse vocabulary-space vectors that expand documents with synonyms while remaining indexable in inverted indexes.",
+      "embedding_text": "[Context: Information Retrieval > Sparse Retrieval > SPLADE] SPLADE projects BERT MLM logits through log(1 + ReLU(x)) with FLOPS regularization to produce sparse vocabulary-space vectors that expand documents with synonyms while remaining indexable in inverted indexes."
+    },
+    {
+      "chunk_id": "chunk_bge_small_v15",
+      "source_url": "https://huggingface.co/BAAI/bge-small-en-v1.5",
+      "page_title": "BGE-Small-EN-v1.5 Bi-Encoder Embeddings",
+      "heading_path": "Information Retrieval > Dense Retrieval > BGE",
+      "raw_content": "BAAI/bge-small-en-v1.5 is a 33.4M-parameter bi-encoder outputting 384-dimensional normalized embeddings trained with RetroMAE pretraining and contrastive learning, supporting a 512-token context window.",
+      "embedding_text": "[Context: Information Retrieval > Dense Retrieval > BGE] BAAI/bge-small-en-v1.5 is a 33.4M-parameter bi-encoder outputting 384-dimensional normalized embeddings trained with RetroMAE pretraining and contrastive learning, supporting a 512-token context window."
+    },
+    {
+      "chunk_id": "chunk_bge_m3_multifunc",
+      "source_url": "https://arxiv.org/abs/2402.03216",
+      "page_title": "BGE-M3 Multi-Functionality Embeddings",
+      "heading_path": "Information Retrieval > Dense Retrieval > BGE-M3",
+      "raw_content": "BGE-M3 jointly learns dense 1024-d embeddings, lexical sparse weights, and multi-vector ColBERT representations across 100+ languages with sequence lengths up to 8192 tokens via self-knowledge distillation.",
+      "embedding_text": "[Context: Information Retrieval > Dense Retrieval > BGE-M3] BGE-M3 jointly learns dense 1024-d embeddings, lexical sparse weights, and multi-vector ColBERT representations across 100+ languages with sequence lengths up to 8192 tokens via self-knowledge distillation."
+    },
+    {
+      "chunk_id": "chunk_bge_reranker_base",
+      "source_url": "https://huggingface.co/BAAI/bge-reranker-base",
+      "page_title": "BGE-Reranker-Base Cross-Encoder",
+      "heading_path": "Information Retrieval > Reranking > Cross-Encoders",
+      "raw_content": "BAAI/bge-reranker-base is a 278M-parameter XLM-RoBERTa cross-encoder that concatenates query and candidate passage with [SEP] tokens to compute full self-attention interaction before outputting a scalar relevance logit.",
+      "embedding_text": "[Context: Information Retrieval > Reranking > Cross-Encoders] BAAI/bge-reranker-base is a 278M-parameter XLM-RoBERTa cross-encoder that concatenates query and candidate passage with [SEP] tokens to compute full self-attention interaction before outputting a scalar relevance logit."
+    },
+    {
+      "chunk_id": "chunk_colbert_late_interaction",
+      "source_url": "https://arxiv.org/abs/2004.12832",
+      "page_title": "ColBERT Late Interaction MaxSim",
+      "heading_path": "Information Retrieval > Multi-Vector > ColBERT",
+      "raw_content": "ColBERT encodes queries and passages independently into token-level embeddings and computes relevance via MaxSim\u2014summing the maximum cosine similarity of each query token against all document tokens\u2014bridging bi-encoder speed and cross-encoder accuracy.",
+      "embedding_text": "[Context: Information Retrieval > Multi-Vector > ColBERT] ColBERT encodes queries and passages independently into token-level embeddings and computes relevance via MaxSim\u2014summing the maximum cosine similarity of each query token against all document tokens\u2014bridging bi-encoder speed and cross-encoder accuracy."
+    },
+    {
+      "chunk_id": "chunk_rrf_cormack",
+      "source_url": "https://plg.uwaterloo.ca/~gvcormac/cormacksigir09-rrf.pdf",
+      "page_title": "Reciprocal Rank Fusion (RRF) Formulation",
+      "heading_path": "Information Retrieval > Hybrid Fusion > RRF",
+      "raw_content": "Reciprocal Rank Fusion combines heterogeneous ranked lists without score calibration using RRF_score(d) = sum_r 1 / (k + rank_r(d)), where the smoothing constant k=60 dampens the dominance of outlier top-1 ranks.",
+      "embedding_text": "[Context: Information Retrieval > Hybrid Fusion > RRF] Reciprocal Rank Fusion combines heterogeneous ranked lists without score calibration using RRF_score(d) = sum_r 1 / (k + rank_r(d)), where the smoothing constant k=60 dampens the dominance of outlier top-1 ranks."
+    },
+    {
+      "chunk_id": "chunk_dbsf_fusion",
+      "source_url": "https://qdrant.tech/documentation/concepts/hybrid-queries",
+      "page_title": "Distribution-Based Score Fusion (DBSF)",
+      "heading_path": "Information Retrieval > Hybrid Fusion > DBSF",
+      "raw_content": "Unlike rank-only RRF, Distribution-Based Score Fusion normalizes raw scores from each retriever using mean +/- 3 standard deviations (z-score min-max clamping to [0, 1]) before summing, preserving score confidence gaps.",
+      "embedding_text": "[Context: Information Retrieval > Hybrid Fusion > DBSF] Unlike rank-only RRF, Distribution-Based Score Fusion normalizes raw scores from each retriever using mean +/- 3 standard deviations (z-score min-max clamping to [0, 1]) before summing, preserving score confidence gaps."
+    },
+    {
+      "chunk_id": "chunk_hnsw_graph",
+      "source_url": "https://arxiv.org/abs/1603.09320",
+      "page_title": "HNSW Hierarchical Navigable Small World Graphs",
+      "heading_path": "Databases & Storage > Vector Indexing > HNSW",
+      "raw_content": "HNSW builds a multi-layer proximity graph where upper sparse layers enable long-range greedy jumps and layer 0 performs fine-grained beam search controlled by efSearch, trading RAM for sub-millisecond high-recall ANN search.",
+      "embedding_text": "[Context: Databases & Storage > Vector Indexing > HNSW] HNSW builds a multi-layer proximity graph where upper sparse layers enable long-range greedy jumps and layer 0 performs fine-grained beam search controlled by efSearch, trading RAM for sub-millisecond high-recall ANN search."
+    },
+    {
+      "chunk_id": "chunk_qdrant_binary_quant",
+      "source_url": "https://qdrant.tech/documentation/guides/quantization",
+      "page_title": "Qdrant Binary and Scalar Quantization",
+      "heading_path": "Databases & Storage > Vector Indexing > Quantization",
+      "raw_content": "Binary quantization in Qdrant compresses 32-bit float vectors into 1-bit sign bits for a 32x RAM reduction, relying on oversampling and rescoring against full-precision vectors on disk to recover >95% recall.",
+      "embedding_text": "[Context: Databases & Storage > Vector Indexing > Quantization] Binary quantization in Qdrant compresses 32-bit float vectors into 1-bit sign bits for a 32x RAM reduction, relying on oversampling and rescoring against full-precision vectors on disk to recover >95% recall."
+    },
+    {
+      "chunk_id": "chunk_ivf_pq_faiss",
+      "source_url": "https://github.com/facebookresearch/faiss/wiki",
+      "page_title": "IVF-PQ Inverted File with Product Quantization",
+      "heading_path": "Databases & Storage > Vector Indexing > IVF-PQ",
+      "raw_content": "IVF-PQ partitions the vector space into Voronoi cells via k-means centroids (nlist) and compresses residual vectors into M sub-quantizer codebook indices, drastically reducing memory at the cost of lower recall without re-ranking.",
+      "embedding_text": "[Context: Databases & Storage > Vector Indexing > IVF-PQ] IVF-PQ partitions the vector space into Voronoi cells via k-means centroids (nlist) and compresses residual vectors into M sub-quantizer codebook indices, drastically reducing memory at the cost of lower recall without re-ranking."
+    },
+    {
+      "chunk_id": "chunk_contextual_retrieval",
+      "source_url": "https://anthropic.com/news/contextual-retrieval",
+      "page_title": "Contextual Chunk Prepending for RAG",
+      "heading_path": "Information Retrieval > Chunking > Contextual Embeddings",
+      "raw_content": "Prepending a concise document-level context header (such as page title and heading hierarchy) to each chunk before embedding and BM25 indexing prevents orphan pronouns and ambiguous metrics from losing retrieval signal.",
+      "embedding_text": "[Context: Information Retrieval > Chunking > Contextual Embeddings] Prepending a concise document-level context header (such as page title and heading hierarchy) to each chunk before embedding and BM25 indexing prevents orphan pronouns and ambiguous metrics from losing retrieval signal."
+    },
+    {
+      "chunk_id": "chunk_hyde_gao",
+      "source_url": "https://arxiv.org/abs/2212.10496",
+      "page_title": "HyDE Hypothetical Document Embeddings",
+      "heading_path": "Information Retrieval > Query Expansion > HyDE",
+      "raw_content": "HyDE prompts an LLM to generate a hypothetical answer document first, embeds that synthetic passage, and searches the vector index\u2014aligning short question embeddings with dense declarative document distributions.",
+      "embedding_text": "[Context: Information Retrieval > Query Expansion > HyDE] HyDE prompts an LLM to generate a hypothetical answer document first, embeds that synthetic passage, and searches the vector index\u2014aligning short question embeddings with dense declarative document distributions."
+    },
+    {
+      "chunk_id": "chunk_lost_in_middle",
+      "source_url": "https://arxiv.org/abs/2307.03172",
+      "page_title": "Lost in the Middle Long-Context Degradation",
+      "heading_path": "Information Retrieval > Synthesis > Context Ordering",
+      "raw_content": "Liu et al. demonstrated a U-shaped accuracy curve in LLMs: models reliably use facts placed at the very beginning or very end of the prompt while ignoring relevant chunks buried in the middle of long contexts.",
+      "embedding_text": "[Context: Information Retrieval > Synthesis > Context Ordering] Liu et al. demonstrated a U-shaped accuracy curve in LLMs: models reliably use facts placed at the very beginning or very end of the prompt while ignoring relevant chunks buried in the middle of long contexts."
+    },
+    {
+      "chunk_id": "chunk_ragas_faithfulness",
+      "source_url": "https://docs.ragas.io/en/stable/concepts/metrics/available_metrics/faithfulness",
+      "page_title": "Ragas Faithfulness Claim Verification",
+      "heading_path": "Evaluation > RAG Metrics > Faithfulness",
+      "raw_content": "Ragas Faithfulness decomposes the generated answer into atomic factual claims via an LLM and checks what fraction of those claims are strictly entailed by the retrieved context passages, penalizing extrinsic hallucinations.",
+      "embedding_text": "[Context: Evaluation > RAG Metrics > Faithfulness] Ragas Faithfulness decomposes the generated answer into atomic factual claims via an LLM and checks what fraction of those claims are strictly entailed by the retrieved context passages, penalizing extrinsic hallucinations."
+    },
+    {
+      "chunk_id": "chunk_ndcg_graded",
+      "source_url": "https://en.wikipedia.org/wiki/Discounted_cumulative_gain",
+      "page_title": "NDCG Graded Relevance Discounting",
+      "heading_path": "Evaluation > IR Metrics > NDCG",
+      "raw_content": "Normalized Discounted Cumulative Gain (NDCG@K) weights graded relevance (2^rel - 1) divided by log2(rank + 1) and normalizes against the Ideal DCG ordering, rewarding systems that place highly relevant chunks at rank 1 over marginally relevant ones.",
+      "embedding_text": "[Context: Evaluation > IR Metrics > NDCG] Normalized Discounted Cumulative Gain (NDCG@K) weights graded relevance (2^rel - 1) divided by log2(rank + 1) and normalizes against the Ideal DCG ordering, rewarding systems that place highly relevant chunks at rank 1 over marginally relevant ones."
+    },
+    {
       "chunk_id": "chunk_ssrf_guardrails",
       "source_url": "https://owasp.org/www-community/attacks/Server_Side_Request_Forgery",
       "page_title": "SSRF Prevention in Autonomous Agent Scrapers",
@@ -114,289 +617,729 @@
       "embedding_text": "[Context: Security > Web Scraping > SSRF Protection] To prevent autonomous scraping agents from probing localhost services (such as Qdrant on port 6333 or Ollama on port 11434), validate_url_ssrf inspects DNS resolution across all redirects, strictly blocking IPv4 private ranges 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 127.0.0.0/8, and link-local addresses 169.254.0.0/16."
     },
     {
+      "chunk_id": "chunk_dns_rebinding_ssrf",
+      "source_url": "https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html",
+      "page_title": "DNS Rebinding TOCTOU Bypass Against SSRF Filters",
+      "heading_path": "Security > Web Scraping > DNS Rebinding",
+      "raw_content": "Time-of-Check to Time-of-Use (TOCTOU) DNS rebinding occurs when an attacker's domain resolves to a public IP during validation and switches to 127.0.0.1 with TTL=0 before the HTTP client connects; mitigation requires pinning the validated IP on the socket.",
+      "embedding_text": "[Context: Security > Web Scraping > DNS Rebinding] Time-of-Check to Time-of-Use (TOCTOU) DNS rebinding occurs when an attacker's domain resolves to a public IP during validation and switches to 127.0.0.1 with TTL=0 before the HTTP client connects; mitigation requires pinning the validated IP on the socket."
+    },
+    {
+      "chunk_id": "chunk_cloud_metadata_imds",
+      "source_url": "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/configuring-instance-metadata-service.html",
+      "page_title": "IMDSv2 Session Token Defense for 169.254.169.254",
+      "heading_path": "Security > Cloud Infrastructure > IMDSv2",
+      "raw_content": "AWS IMDSv2 defends the link-local 169.254.169.254 metadata endpoint against simple GET-based SSRF by requiring a PUT request with X-aws-ec2-metadata-token-ttl-seconds to obtain a session token before reading IAM credentials.",
+      "embedding_text": "[Context: Security > Cloud Infrastructure > IMDSv2] AWS IMDSv2 defends the link-local 169.254.169.254 metadata endpoint against simple GET-based SSRF by requiring a PUT request with X-aws-ec2-metadata-token-ttl-seconds to obtain a session token before reading IAM credentials."
+    },
+    {
       "chunk_id": "chunk_trafilatura_extraction",
       "source_url": "https://trafilatura.readthedocs.io/usage",
       "page_title": "Trafilatura Web Content Extraction Pipeline",
       "heading_path": "Data Engineering > Web Scraping > Trafilatura",
-      "raw_content": "Trafilatura applies structural heuristics and language models to strip advertisements, navigation bars, headers, and footer menus from raw HTML documents. It outputs clean, semantic Markdown retaining table structures, heading tags, and code blocks with higher signal-to-noise ratio than standard regex parsing.",
-      "embedding_text": "[Context: Data Engineering > Web Scraping > Trafilatura] Trafilatura applies structural heuristics and language models to strip advertisements, navigation bars, headers, and footer menus from raw HTML documents. It outputs clean, semantic Markdown retaining table structures, heading tags, and code blocks with higher signal-to-noise ratio than standard regex parsing."
+      "raw_content": "Trafilatura strips navigation bars, ads, and boilerplate HTML DOM elements, extracting clean Markdown prose and structural metadata with higher F1 accuracy than BeautifulSoup heuristics.",
+      "embedding_text": "[Context: Data Engineering > Web Scraping > Trafilatura] Trafilatura strips navigation bars, ads, and boilerplate HTML DOM elements, extracting clean Markdown prose and structural metadata with higher F1 accuracy than BeautifulSoup heuristics."
     },
     {
-      "chunk_id": "chunk_fastembed_onnx",
-      "source_url": "https://qdrant.tech/fastembed-overview",
-      "page_title": "FastEmbed CPU Vector Inference with ONNX Runtime",
-      "heading_path": "Vector Search > FastEmbed > ONNX Acceleration",
-      "raw_content": "FastEmbed utilizes ONNX Runtime with AVX-512 and AVX2 CPU acceleration to generate dense (bge-small-en-v1.5) and sparse BM25 vectors without importing PyTorch. This eliminates CUDA context initialization overhead, ensuring GPU VRAM remains dedicated to LLM inference.",
-      "embedding_text": "[Context: Vector Search > FastEmbed > ONNX Acceleration] FastEmbed utilizes ONNX Runtime with AVX-512 and AVX2 CPU acceleration to generate dense (bge-small-en-v1.5) and sparse BM25 vectors without importing PyTorch. This eliminates CUDA context initialization overhead, ensuring GPU VRAM remains dedicated to LLM inference."
+      "chunk_id": "chunk_readability_boilerplate",
+      "source_url": "https://github.com/mozilla/readability",
+      "page_title": "Mozilla Readability DOM Scoring",
+      "heading_path": "Data Engineering > Web Scraping > Readability",
+      "raw_content": "Mozilla Readability scores HTML block nodes by text density, comma count, and positive/negative CSS class heuristics (such as 'article' vs 'sidebar') to isolate primary article body content.",
+      "embedding_text": "[Context: Data Engineering > Web Scraping > Readability] Mozilla Readability scores HTML block nodes by text density, comma count, and positive/negative CSS class heuristics (such as 'article' vs 'sidebar') to isolate primary article body content."
     },
     {
-      "chunk_id": "chunk_cross_encoder_rerank",
-      "source_url": "https://sbert.net/cross-encoder",
-      "page_title": "Cross-Encoder Re-Ranking Mechanics",
-      "heading_path": "Information Retrieval > Reranking > Cross-Encoder",
-      "raw_content": "Unlike bi-encoders which map queries and documents into isolated vector representations, cross-encoders like bge-reranker-base pass the query and document tokens jointly into the transformer. Cross-attention across all token pairs produces a superior relevance score logit, making it ideal for filtering Top-15 candidates down to Top-4.",
-      "embedding_text": "[Context: Information Retrieval > Reranking > Cross-Encoder] Unlike bi-encoders which map queries and documents into isolated vector representations, cross-encoders like bge-reranker-base pass the query and document tokens jointly into the transformer. Cross-attention across all token pairs produces a superior relevance score logit, making it ideal for filtering Top-15 candidates down to Top-4."
+      "chunk_id": "chunk_prompt_injection_indirect",
+      "source_url": "https://arxiv.org/abs/2302.12173",
+      "page_title": "Indirect Prompt Injection in Web-Connected LLMs",
+      "heading_path": "Security > LLM Safety > Indirect Prompt Injection",
+      "raw_content": "Indirect prompt injection embeds adversarial instructions inside retrieved web pages or emails, hijacking tool-calling agents to exfiltrate local context when untrusted scraped text is concatenated directly into the system or tool prompt.",
+      "embedding_text": "[Context: Security > LLM Safety > Indirect Prompt Injection] Indirect prompt injection embeds adversarial instructions inside retrieved web pages or emails, hijacking tool-calling agents to exfiltrate local context when untrusted scraped text is concatenated directly into the system or tool prompt."
     },
     {
-      "chunk_id": "chunk_rrf_mathematics",
-      "source_url": "https://ir-benchmarks.org/rrf-fusion",
-      "page_title": "Reciprocal Rank Fusion in Hybrid Search",
-      "heading_path": "Search Algorithms > Fusion > RRF",
-      "raw_content": "Reciprocal Rank Fusion calculates document relevance by summing reciprocal rank positions: RRF_Score(d) = sum(1 / (k + r_m(d))) across dense and BM25 systems. Using k=60 smooths steep drop-offs, ensuring documents appearing reasonably high in both retrieval modalities outscore outliers with high rank in only one modality.",
-      "embedding_text": "[Context: Search Algorithms > Fusion > RRF] Reciprocal Rank Fusion calculates document relevance by summing reciprocal rank positions: RRF_Score(d) = sum(1 / (k + r_m(d))) across dense and BM25 systems. Using k=60 smooths steep drop-offs, ensuring documents appearing reasonably high in both retrieval modalities outscore outliers with high rank in only one modality."
+      "chunk_id": "chunk_csrf_samesite",
+      "source_url": "https://owasp.org/www-community/attacks/csrf",
+      "page_title": "Cross-Site Request Forgery and SameSite Cookies",
+      "heading_path": "Security > Web Applications > CSRF",
+      "raw_content": "CSRF tricks an authenticated browser into sending forged state-changing requests to a target origin; defenses combine anti-CSRF synchronizer tokens with SameSite=Lax or Strict cookie attributes.",
+      "embedding_text": "[Context: Security > Web Applications > CSRF] CSRF tricks an authenticated browser into sending forged state-changing requests to a target origin; defenses combine anti-CSRF synchronizer tokens with SameSite=Lax or Strict cookie attributes."
     },
     {
-      "chunk_id": "chunk_heading_metadata_chunking",
-      "source_url": "https://deepsearch.local/docs/chunking",
-      "page_title": "Heading Metadata Preservation in Markdown Chunking",
-      "heading_path": "Document Ingestion > Text Splitting > Heading Hierarchy",
-      "raw_content": "RecursiveMarkdownChunker extracts Markdown heading paths and prepends breadcrumbs [Context: H1 > H2] to each chunk. When dense embedders process isolated passages lacking subject context, the heading prefix anchors ambiguous pronouns and improves retrieval accuracy on structured documentation.",
-      "embedding_text": "[Context: Document Ingestion > Text Splitting > Heading Hierarchy] RecursiveMarkdownChunker extracts Markdown heading paths and prepends breadcrumbs [Context: H1 > H2] to each chunk. When dense embedders process isolated passages lacking subject context, the heading prefix anchors ambiguous pronouns and improves retrieval accuracy on structured documentation."
+      "chunk_id": "chunk_csp_xss_defense",
+      "source_url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP",
+      "page_title": "Content Security Policy Against Stored XSS",
+      "heading_path": "Security > Web Applications > CSP",
+      "raw_content": "A strict Content-Security-Policy header using cryptographic nonces and 'strict-dynamic' prevents injected inline scripts from executing in the browser even if HTML sanitization is bypassed.",
+      "embedding_text": "[Context: Security > Web Applications > CSP] A strict Content-Security-Policy header using cryptographic nonces and 'strict-dynamic' prevents injected inline scripts from executing in the browser even if HTML sanitization is bypassed."
     },
     {
-      "chunk_id": "chunk_distractor_sourdough",
-      "source_url": "https://kingarthurbaking.com/guides/sourdough",
-      "page_title": "Artisan Sourdough Starter Fermentation",
-      "heading_path": "Culinary > Baking > Fermentation",
-      "raw_content": "Sourdough fermentation relies on a wild symbiotic culture of lactic acid bacteria (Lactobacillus sanfranciscensis) and wild yeasts (Candida humilis). Ambient fermentation temperature dictates the ratio of lactic acid to acetic acid, controlling loaf tanginess.",
-      "embedding_text": "[Context: Culinary > Baking > Fermentation] Sourdough fermentation relies on a wild symbiotic culture of lactic acid bacteria (Lactobacillus sanfranciscensis) and wild yeasts (Candida humilis). Ambient fermentation temperature dictates the ratio of lactic acid to acetic acid, controlling loaf tanginess."
+      "chunk_id": "chunk_raft_consensus",
+      "source_url": "https://raft.github.io/raft.pdf",
+      "page_title": "Raft Leader Election and Log Replication",
+      "heading_path": "Distributed Systems > Consensus > Raft",
+      "raw_content": "Raft decomposes consensus into leader election using randomized election timeouts and log replication via AppendEntries RPCs, guaranteeing safety by requiring candidates to hold logs at least as up-to-date as a majority quorum.",
+      "embedding_text": "[Context: Distributed Systems > Consensus > Raft] Raft decomposes consensus into leader election using randomized election timeouts and log replication via AppendEntries RPCs, guaranteeing safety by requiring candidates to hold logs at least as up-to-date as a majority quorum."
     },
     {
-      "chunk_id": "chunk_distractor_orbital",
-      "source_url": "https://spaceflight.nasa.gov/orbital-mechanics",
-      "page_title": "Geostationary Orbital Mechanics",
-      "heading_path": "Aerospace > Orbital Mechanics > Geostationary",
-      "raw_content": "A geostationary orbit is a circular geosynchronous orbit 35,786 kilometers above Earth's equator following the direction of Earth's rotation. An object in such an orbit has an orbital period equal to Earth's rotational period of one sidereal day.",
-      "embedding_text": "[Context: Aerospace > Orbital Mechanics > Geostationary] A geostationary orbit is a circular geosynchronous orbit 35,786 kilometers above Earth's equator following the direction of Earth's rotation. An object in such an orbit has an orbital period equal to Earth's rotational period of one sidereal day."
+      "chunk_id": "chunk_paxos_quorum",
+      "source_url": "https://lamport.azurewebsites.net/pubs/paxos-simple.pdf",
+      "page_title": "Single-Decree Paxos Prepare and Accept Phases",
+      "heading_path": "Distributed Systems > Consensus > Paxos",
+      "raw_content": "In Single-Decree Paxos, a proposer runs Phase 1a (Prepare with proposal number n) to learn previously accepted values from a majority quorum, then runs Phase 2a (Accept) preserving the highest-numbered value returned.",
+      "embedding_text": "[Context: Distributed Systems > Consensus > Paxos] In Single-Decree Paxos, a proposer runs Phase 1a (Prepare with proposal number n) to learn previously accepted values from a majority quorum, then runs Phase 2a (Accept) preserving the highest-numbered value returned."
     },
     {
-      "chunk_id": "chunk_distractor_mesopotamia",
-      "source_url": "https://history.org/ancient-mesopotamia-agriculture",
-      "page_title": "Agricultural Systems in Ancient Mesopotamia",
-      "heading_path": "History > Ancient Civilizations > Mesopotamia",
-      "raw_content": "Agriculture in the Fertile Crescent between the Tigris and Euphrates rivers relied on elaborate irrigation canals, levees, and sluice gates to cultivate emmer wheat, barley, and flax amidst semi-arid climatic conditions.",
-      "embedding_text": "[Context: History > Ancient Civilizations > Mesopotamia] Agriculture in the Fertile Crescent between the Tigris and Euphrates rivers relied on elaborate irrigation canals, levees, and sluice gates to cultivate emmer wheat, barley, and flax amidst semi-arid climatic conditions."
+      "chunk_id": "chunk_lsm_compaction",
+      "source_url": "https://rocksdb.org/blog/compaction",
+      "page_title": "LSM-Tree Write Amplification and Leveled Compaction",
+      "heading_path": "Databases & Storage > Storage Engines > LSM-Tree",
+      "raw_content": "Log-Structured Merge-trees buffer writes in an in-memory MemTable and flush sorted SSTables sequentially to disk, using leveled compaction to bound space amplification (~1.1x) at the expense of higher write amplification.",
+      "embedding_text": "[Context: Databases & Storage > Storage Engines > LSM-Tree] Log-Structured Merge-trees buffer writes in an in-memory MemTable and flush sorted SSTables sequentially to disk, using leveled compaction to bound space amplification (~1.1x) at the expense of higher write amplification."
+    },
+    {
+      "chunk_id": "chunk_btree_mvcc",
+      "source_url": "https://postgresql.org/docs/current/mvcc.html",
+      "page_title": "B-Tree Indexing and PostgreSQL MVCC",
+      "heading_path": "Databases & Storage > Storage Engines > MVCC",
+      "raw_content": "PostgreSQL implements Multi-Version Concurrency Control by storing xmin and xmax transaction IDs in heap tuples rather than an undo log, requiring VACUUM to reclaim dead tuple versions after updates.",
+      "embedding_text": "[Context: Databases & Storage > Storage Engines > MVCC] PostgreSQL implements Multi-Version Concurrency Control by storing xmin and xmax transaction IDs in heap tuples rather than an undo log, requiring VACUUM to reclaim dead tuple versions after updates."
+    },
+    {
+      "chunk_id": "chunk_ml_kem_kyber",
+      "source_url": "https://csrc.nist.gov/pubs/fips/203/final",
+      "page_title": "FIPS 203 ML-KEM Post-Quantum Key Encapsulation",
+      "heading_path": "Applied Cryptography > Post-Quantum > ML-KEM",
+      "raw_content": "NIST FIPS 203 standardizes ML-KEM (derived from CRYSTALS-Kyber) based on the Module Learning With Errors (MLWE) lattice problem, offering ML-KEM-768 with 1184-byte public keys and 1088-byte ciphertexts.",
+      "embedding_text": "[Context: Applied Cryptography > Post-Quantum > ML-KEM] NIST FIPS 203 standardizes ML-KEM (derived from CRYSTALS-Kyber) based on the Module Learning With Errors (MLWE) lattice problem, offering ML-KEM-768 with 1184-byte public keys and 1088-byte ciphertexts."
+    },
+    {
+      "chunk_id": "chunk_ml_dsa_dilithium",
+      "source_url": "https://csrc.nist.gov/pubs/fips/204/final",
+      "page_title": "FIPS 204 ML-DSA Digital Signatures",
+      "heading_path": "Applied Cryptography > Post-Quantum > ML-DSA",
+      "raw_content": "NIST FIPS 204 standardizes ML-DSA (formerly CRYSTALS-Dilithium) using Fiat-Shamir with aborts over module lattices, producing 2420-byte signatures at security category 2 (ML-DSA-44).",
+      "embedding_text": "[Context: Applied Cryptography > Post-Quantum > ML-DSA] NIST FIPS 204 standardizes ML-DSA (formerly CRYSTALS-Dilithium) using Fiat-Shamir with aborts over module lattices, producing 2420-byte signatures at security category 2 (ML-DSA-44)."
+    },
+    {
+      "chunk_id": "chunk_x25519_hybrid_tls",
+      "source_url": "https://datatracker.ietf.org/doc/draft-ietf-tls-hybrid-design",
+      "page_title": "X25519MLKEM768 Hybrid TLS 1.3 Key Exchange",
+      "heading_path": "Applied Cryptography > Transport Security > Hybrid KEX",
+      "raw_content": "X25519MLKEM768 concatenates classical X25519 ECDH shared secrets with post-quantum ML-KEM-768 shared secrets in the TLS 1.3 ClientHello key_share extension, protecting against Harvest-Now-Decrypt-Later attacks.",
+      "embedding_text": "[Context: Applied Cryptography > Transport Security > Hybrid KEX] X25519MLKEM768 concatenates classical X25519 ECDH shared secrets with post-quantum ML-KEM-768 shared secrets in the TLS 1.3 ClientHello key_share extension, protecting against Harvest-Now-Decrypt-Later attacks."
+    },
+    {
+      "chunk_id": "chunk_aead_aes_gcm_nonce",
+      "source_url": "https://csrc.nist.gov/pubs/sp/800/38/d/final",
+      "page_title": "AES-GCM 96-bit Nonce Reuse Catastrophe",
+      "heading_path": "Applied Cryptography > Symmetric > AES-GCM",
+      "raw_content": "Reusing a 96-bit IV/nonce with the same AES-GCM key immediately leaks the XOR of plaintexts and allows an attacker to recover the GHASH authentication key H, completely breaking both confidentiality and integrity.",
+      "embedding_text": "[Context: Applied Cryptography > Symmetric > AES-GCM] Reusing a 96-bit IV/nonce with the same AES-GCM key immediately leaks the XOR of plaintexts and allows an attacker to recover the GHASH authentication key H, completely breaking both confidentiality and integrity."
+    },
+    {
+      "chunk_id": "chunk_quic_0rtt_replay",
+      "source_url": "https://datatracker.ietf.org/doc/html/rfc9000",
+      "page_title": "QUIC Multiplexed Streams and 0-RTT Replay Risk",
+      "heading_path": "Web & Network Systems > Transport > QUIC",
+      "raw_content": "QUIC eliminates TCP head-of-line blocking by multiplexing independent streams over UDP with built-in TLS 1.3, though 0-RTT early data lacks forward secrecy and is vulnerable to replay attacks for non-idempotent requests.",
+      "embedding_text": "[Context: Web & Network Systems > Transport > QUIC] QUIC eliminates TCP head-of-line blocking by multiplexing independent streams over UDP with built-in TLS 1.3, though 0-RTT early data lacks forward secrecy and is vulnerable to replay attacks for non-idempotent requests."
+    },
+    {
+      "chunk_id": "chunk_ebpf_xdp_packet",
+      "source_url": "https://ebpf.io/what-is-ebpf",
+      "page_title": "eBPF and XDP Kernel-Bypass Packet Filtering",
+      "heading_path": "Systems & Security > Linux Kernel > eBPF",
+      "raw_content": "XDP (eXpress Data Path) executes verifier-checked eBPF bytecode directly inside the NIC driver before sk_buff allocation, enabling line-rate DDoS packet dropping at tens of millions of packets per second.",
+      "embedding_text": "[Context: Systems & Security > Linux Kernel > eBPF] XDP (eXpress Data Path) executes verifier-checked eBPF bytecode directly inside the NIC driver before sk_buff allocation, enabling line-rate DDoS packet dropping at tens of millions of packets per second."
     }
   ],
   "queries": [
     {
       "id": "q_lex_01",
-      "query": "GA107 Ampere CUDA cores",
+      "query": "GA107 Ampere CUDA cores 96-bit",
       "category": "lexical",
-      "description": "Exact silicon die name and microarchitecture identifiers",
+      "description": "Exact silicon die name and bus width for RTX 3050 Mobile",
       "ground_truth_relevance": {
         "chunk_rtx3050_specs": 2
       }
     },
     {
       "id": "q_lex_02",
-      "query": "GA106 memory bandwidth 192-bit",
+      "query": "GA106 336 GB/s 115W TGP",
       "category": "lexical",
-      "description": "Specific die code and bus width distinguishing from GA107",
+      "description": "Exact die and bandwidth for RTX 3060 Mobile vs 3050/3070 distractors",
       "ground_truth_relevance": {
         "chunk_rtx3060_specs": 2
       }
     },
     {
       "id": "q_lex_03",
-      "query": "paged_adamw_8bit optimizer VRAM spikes",
+      "query": "AD107 24 MB L2 cache FP8",
       "category": "lexical",
-      "description": "Exact 8-bit paged optimizer identifier",
+      "description": "Exact die identifier for RTX 4060 Laptop GPU",
       "ground_truth_relevance": {
-        "chunk_qlora_vram_opt": 2
+        "chunk_rtx4060_specs": 2
       }
     },
     {
       "id": "q_lex_04",
-      "query": "Li10GeP2S12 ionic conductivity mS/cm",
+      "query": "Li10GeP2S12 12 mS/cm H2S",
       "category": "lexical",
-      "description": "Exact chemical formula of sulfide electrolyte",
+      "description": "Exact chemical formula and ionic conductivity",
       "ground_truth_relevance": {
         "chunk_sulfide_electrolyte": 2
       }
     },
     {
       "id": "q_lex_05",
-      "query": "LLZO garnet-type air stability",
+      "query": "Li6PS5Cl Young's modulus 22 GPa",
       "category": "lexical",
-      "description": "Specific mineral garnet acronym LLZO",
+      "description": "Exact argyrodite formula and mechanical property",
       "ground_truth_relevance": {
-        "chunk_oxide_electrolyte": 2
+        "chunk_argyrodite_li6ps5cl": 2
       }
     },
     {
       "id": "q_lex_06",
-      "query": "W_DKV low-rank projection matrix",
+      "query": "Li1.3Al0.3Ti1.7(PO4)3 Ti4+ Ti3+ reduction",
       "category": "lexical",
-      "description": "Specific weight matrix identifier in DeepSeek MLA",
+      "description": "Exact LATP formula and redox degradation",
+      "ground_truth_relevance": {
+        "chunk_nasicon_latp": 2
+      }
+    },
+    {
+      "id": "q_lex_07",
+      "query": "paged_adamw_8bit NF4 double quantization",
+      "category": "lexical",
+      "description": "Exact optimizer class name and QLoRA quantization term",
+      "ground_truth_relevance": {
+        "chunk_qlora_vram_opt": 2,
+        "chunk_qlora_double_quant": 1
+      }
+    },
+    {
+      "id": "q_lex_08",
+      "query": "W_DKV 93.3% KV cache compression",
+      "category": "lexical",
+      "description": "Exact projection matrix symbol and compression ratio in MLA",
       "ground_truth_relevance": {
         "chunk_deepseek_mla": 2
       }
     },
     {
-      "id": "q_lex_07",
-      "query": "validate_url_ssrf private IP ranges",
+      "id": "q_lex_09",
+      "query": "validate_url_ssrf 169.254.0.0/16 port 6333",
       "category": "lexical",
-      "description": "Exact security function name and IP check",
+      "description": "Exact function name, CIDR block, and Qdrant port",
       "ground_truth_relevance": {
         "chunk_ssrf_guardrails": 2
       }
     },
     {
-      "id": "q_lex_08",
-      "query": "Intel 4 process 1 million LIF neurons",
+      "id": "q_lex_10",
+      "query": "X-aws-ec2-metadata-token-ttl-seconds PUT",
       "category": "lexical",
-      "description": "Hardware process node and neuron specification count",
+      "description": "Exact IMDSv2 HTTP header name",
       "ground_truth_relevance": {
-        "chunk_loihi2_neuromorphic": 2
+        "chunk_cloud_metadata_imds": 2
       }
     },
     {
-      "id": "q_sem_01",
-      "query": "How to fine-tune compact language models on consumer laptop GPUs without running out of memory?",
+      "id": "q_lex_11",
+      "query": "TL1 TL2 lookup-table kernels bitnet.cpp",
+      "category": "lexical",
+      "description": "Exact kernel names in bitnet.cpp",
+      "ground_truth_relevance": {
+        "chunk_bitnet_cpp_kernels": 2,
+        "chunk_bitnet_b158_arch": 1
+      }
+    },
+    {
+      "id": "q_lex_12",
+      "query": "Q4_K_M 256 weights attention_v feed_forward_down",
+      "category": "lexical",
+      "description": "Exact GGUF K-quant tensor allocation details",
+      "ground_truth_relevance": {
+        "chunk_gguf_k_quants": 2
+      }
+    },
+    {
+      "id": "q_lex_13",
+      "query": "FIPS 203 ML-KEM-768 1184-byte public key",
+      "category": "lexical",
+      "description": "Exact NIST standard number and key size",
+      "ground_truth_relevance": {
+        "chunk_ml_kem_kyber": 2
+      }
+    },
+    {
+      "id": "q_lex_14",
+      "query": "GHASH authentication key H 96-bit IV reuse",
+      "category": "lexical",
+      "description": "Exact AES-GCM cryptographic failure parameter",
+      "ground_truth_relevance": {
+        "chunk_aead_aes_gcm_nonce": 2
+      }
+    },
+    {
+      "id": "q_lex_15",
+      "query": "sampling/createMessage MCP host client",
+      "category": "lexical",
+      "description": "Exact JSON-RPC method name in MCP sampling",
+      "ground_truth_relevance": {
+        "chunk_mcp_sampling": 2
+      }
+    },
+    {
+      "id": "q_lex_16",
+      "query": "Okapi BM25 k1 1.2 b 0.75",
+      "category": "lexical",
+      "description": "Exact BM25 tuning parameter names and defaults",
+      "ground_truth_relevance": {
+        "chunk_bm25_okapi": 2
+      }
+    },
+    {
+      "id": "q_con_01",
+      "query": "How can I train a 3-billion-parameter language model on a low-VRAM laptop without hitting out-of-memory crashes?",
       "category": "conceptual",
-      "description": "Semantic query on VRAM optimization without mentioning QLoRA or 4-bit explicitly",
+      "description": "Paraphrased VRAM optimization without mentioning QLoRA or NF4",
       "ground_truth_relevance": {
         "chunk_qlora_vram_opt": 2,
-        "chunk_kv_cache_budget": 1
+        "chunk_grad_checkpointing": 1,
+        "chunk_unsloth_triton": 1
       }
     },
     {
-      "id": "q_sem_02",
-      "query": "What is the memory footprint of storing transformer attention activations during token generation?",
+      "id": "q_con_02",
+      "query": "Why do rotary position embeddings break when attention keys and values are compressed into a shared low-rank subspace?",
       "category": "conceptual",
-      "description": "Conceptual query for KV cache sizing without using the exact abbreviation 'KV cache'",
-      "ground_truth_relevance": {
-        "chunk_kv_cache_budget": 2,
-        "chunk_deepseek_mla": 1
-      }
-    },
-    {
-      "id": "q_sem_03",
-      "query": "Replacing floating-point multiplications with low-precision additions to improve computational efficiency",
-      "category": "conceptual",
-      "description": "Conceptual query targeting 1-bit / ternary quantization benefits",
-      "ground_truth_relevance": {
-        "chunk_bitnet_b158_arch": 2
-      }
-    },
-    {
-      "id": "q_sem_04",
-      "query": "Safety hazards associated with moisture exposure in advanced solid battery materials",
-      "category": "conceptual",
-      "description": "Semantic query describing toxic gas release without mentioning H2S or Li10GeP2S12",
-      "ground_truth_relevance": {
-        "chunk_sulfide_electrolyte": 2
-      }
-    },
-    {
-      "id": "q_sem_05",
-      "query": "Brain-inspired neuromorphic microchips consuming minimal power for real-time edge sensory processing",
-      "category": "conceptual",
-      "description": "Conceptual query matching spiking neural hardware",
-      "ground_truth_relevance": {
-        "chunk_loihi2_neuromorphic": 2,
-        "chunk_spinnaker2_neuromorphic": 1
-      }
-    },
-    {
-      "id": "q_sem_06",
-      "query": "Preventing internal network reconnaissance and protecting private local endpoints from autonomous agents",
-      "category": "conceptual",
-      "description": "Conceptual query regarding agent web security and loopback protection",
-      "ground_truth_relevance": {
-        "chunk_ssrf_guardrails": 2
-      }
-    },
-    {
-      "id": "q_sem_07",
-      "query": "Generating CPU embeddings without CUDA initialization to avoid graphics memory fragmentation",
-      "category": "conceptual",
-      "description": "Conceptual query on ONNX and FastEmbed runtime benefits",
-      "ground_truth_relevance": {
-        "chunk_fastembed_onnx": 2
-      }
-    },
-    {
-      "id": "q_sem_08",
-      "query": "Evaluating candidate documents using full query-document attention scoring rather than independent embeddings",
-      "category": "conceptual",
-      "description": "Conceptual query distinguishing cross-encoders from bi-encoders",
-      "ground_truth_relevance": {
-        "chunk_cross_encoder_rerank": 2
-      }
-    },
-    {
-      "id": "q_mix_01",
-      "query": "What are the GDDR6 VRAM capacity and memory bandwidth specifications of the RTX 3050 Laptop GPU?",
-      "category": "mixed",
-      "description": "Combines model name with hardware memory concepts",
-      "ground_truth_relevance": {
-        "chunk_rtx3050_specs": 2
-      }
-    },
-    {
-      "id": "q_mix_02",
-      "query": "How does BitNet b1.58 ternary absmax quantization reduce energy consumption vs FP16?",
-      "category": "mixed",
-      "description": "Combines architecture name with energy reduction metrics",
-      "ground_truth_relevance": {
-        "chunk_bitnet_b158_arch": 2
-      }
-    },
-    {
-      "id": "q_mix_03",
-      "query": "What three core primitives are exposed by Model Context Protocol (MCP) servers over JSON-RPC?",
-      "category": "mixed",
-      "description": "Combines protocol name with capability primitives",
-      "ground_truth_relevance": {
-        "chunk_mcp_protocol_arch": 2
-      }
-    },
-    {
-      "id": "q_mix_04",
-      "query": "Why does DeepSeek Multi-Head Latent Attention (MLA) require Decoupled RoPE for position encoding?",
-      "category": "mixed",
-      "description": "Combines MLA architecture code with rotary embedding mechanics",
+      "description": "Conceptual question about Decoupled RoPE without naming MLA",
       "ground_truth_relevance": {
         "chunk_deepseek_decoupled_rope": 2,
         "chunk_deepseek_mla": 1
       }
     },
     {
-      "id": "q_mix_05",
-      "query": "How does Reciprocal Rank Fusion (RRF) with smoothing constant k=60 combine dense and BM25 results?",
-      "category": "mixed",
-      "description": "Combines algorithm formula details with hybrid search concepts",
+      "id": "q_con_03",
+      "query": "How can matrix multiplication in neural networks avoid floating-point multipliers by using only integer additions?",
+      "category": "conceptual",
+      "description": "Conceptual query for ternary 1-bit weights without mentioning BitNet",
       "ground_truth_relevance": {
-        "chunk_rrf_mathematics": 2
+        "chunk_bitnet_b158_arch": 2,
+        "chunk_bitnet_cpp_kernels": 1
+      }
+    },
+    {
+      "id": "q_con_04",
+      "query": "Which solid-state battery ceramic is stable in air yet suffers from poor contact resistance against metallic lithium and cracks during rolling?",
+      "category": "conceptual",
+      "description": "Conceptual query for LLZO without naming garnet or oxide",
+      "ground_truth_relevance": {
+        "chunk_oxide_electrolyte": 2
+      }
+    },
+    {
+      "id": "q_con_05",
+      "query": "How do you prevent a web-fetching AI agent from tricking the server into reading internal cloud credentials or local databases?",
+      "category": "conceptual",
+      "description": "Security concept for SSRF and IMDS without naming SSRF",
+      "ground_truth_relevance": {
+        "chunk_ssrf_guardrails": 2,
+        "chunk_cloud_metadata_imds": 1,
+        "chunk_dns_rebinding_ssrf": 1
+      }
+    },
+    {
+      "id": "q_con_06",
+      "query": "How can an attacker bypass an IP blocklist by changing what a hostname resolves to between validation and connection?",
+      "category": "conceptual",
+      "description": "DNS rebinding TOCTOU without naming DNS rebinding",
+      "ground_truth_relevance": {
+        "chunk_dns_rebinding_ssrf": 2
+      }
+    },
+    {
+      "id": "q_con_07",
+      "query": "Why do language models ignore relevant passages placed in the middle of a very long prompt?",
+      "category": "conceptual",
+      "description": "Lost in the Middle phenomenon without naming the paper",
+      "ground_truth_relevance": {
+        "chunk_lost_in_middle": 2
+      }
+    },
+    {
+      "id": "q_con_08",
+      "query": "How can a vector database store 32x smaller vectors in RAM while still preserving high search accuracy?",
+      "category": "conceptual",
+      "description": "Binary quantization with rescoring without naming Qdrant or quantization",
+      "ground_truth_relevance": {
+        "chunk_qdrant_binary_quant": 2
+      }
+    },
+    {
+      "id": "q_con_09",
+      "query": "How do you keep long prompt ingestion from stalling token generation latency for other concurrent users?",
+      "category": "conceptual",
+      "description": "Chunked prefill concept without naming Sarathi or prefill",
+      "ground_truth_relevance": {
+        "chunk_chunked_prefill": 2,
+        "chunk_continuous_batching": 1
+      }
+    },
+    {
+      "id": "q_con_10",
+      "query": "How can a fast small model draft tokens that a larger model verifies in parallel without changing the output distribution?",
+      "category": "conceptual",
+      "description": "Speculative decoding concept without naming it",
+      "ground_truth_relevance": {
+        "chunk_speculative_decoding": 2
+      }
+    },
+    {
+      "id": "q_con_11",
+      "query": "What happens if an organization records encrypted internet traffic today to break it later once quantum computers arrive?",
+      "category": "conceptual",
+      "description": "Harvest-Now-Decrypt-Later / hybrid TLS concept",
+      "ground_truth_relevance": {
+        "chunk_x25519_hybrid_tls": 2,
+        "chunk_ml_kem_kyber": 1
+      }
+    },
+    {
+      "id": "q_con_12",
+      "query": "How can an attention kernel avoid writing the huge quadratic attention score matrix back to slow GPU main memory?",
+      "category": "conceptual",
+      "description": "FlashAttention-2 SRAM tiling concept",
+      "ground_truth_relevance": {
+        "chunk_flash_attention_2": 2
+      }
+    },
+    {
+      "id": "q_con_13",
+      "query": "How do you make freestanding sulfide battery separator sheets without using polar liquid solvents that destroy the electrolyte?",
+      "category": "conceptual",
+      "description": "Dry PTFE fibrillated electrode manufacturing",
+      "ground_truth_relevance": {
+        "chunk_dry_electrode_ptfe": 2,
+        "chunk_sulfide_electrolyte": 1
+      }
+    },
+    {
+      "id": "q_con_14",
+      "query": "How can an inverted-index lexical retriever match synonyms it never saw literally in the document?",
+      "category": "conceptual",
+      "description": "SPLADE learned sparse expansion concept",
+      "ground_truth_relevance": {
+        "chunk_splade_expansion": 2
+      }
+    },
+    {
+      "id": "q_con_15",
+      "query": "How do you check whether a generated RAG answer contains claims not supported by the retrieved snippets?",
+      "category": "conceptual",
+      "description": "Ragas faithfulness claim decomposition",
+      "ground_truth_relevance": {
+        "chunk_ragas_faithfulness": 2
+      }
+    },
+    {
+      "id": "q_con_16",
+      "query": "Why does PostgreSQL need a background cleanup process to remove old row versions after updates?",
+      "category": "conceptual",
+      "description": "MVCC dead tuple reclamation via VACUUM",
+      "ground_truth_relevance": {
+        "chunk_btree_mvcc": 2
+      }
+    },
+    {
+      "id": "q_mix_01",
+      "query": "How does Intel Loihi 2 achieve sub-100 milliwatt power consumption compared to clocked processors?",
+      "category": "mixed",
+      "description": "Named chip + asynchronous architecture mechanism",
+      "ground_truth_relevance": {
+        "chunk_loihi2_neuromorphic": 2
+      }
+    },
+    {
+      "id": "q_mix_02",
+      "query": "How does SpiNNaker2 route spike events across robotic sensors with microsecond latency?",
+      "category": "mixed",
+      "description": "Named chip + NoC multicast mechanism",
+      "ground_truth_relevance": {
+        "chunk_spinnaker2_neuromorphic": 2
+      }
+    },
+    {
+      "id": "q_mix_03",
+      "query": "Why did MCP introduce Streamable HTTP to replace the older dual-endpoint SSE transport?",
+      "category": "mixed",
+      "description": "Named protocol + transport evolution rationale",
+      "ground_truth_relevance": {
+        "chunk_mcp_streamable_http": 2,
+        "chunk_mcp_transports": 1
+      }
+    },
+    {
+      "id": "q_mix_04",
+      "query": "How does OpenAI strict=true guarantee JSON schema compliance during token generation?",
+      "category": "mixed",
+      "description": "Named API flag + CFG constrained decoding",
+      "ground_truth_relevance": {
+        "chunk_openai_strict_schema": 2,
+        "chunk_openai_func_calling": 1
+      }
+    },
+    {
+      "id": "q_mix_05",
+      "query": "How does Reciprocal Rank Fusion combine dense and sparse lists without calibrating raw scores?",
+      "category": "mixed",
+      "description": "Named algorithm + score calibration contrast with DBSF",
+      "ground_truth_relevance": {
+        "chunk_rrf_cormack": 2,
+        "chunk_dbsf_fusion": 1
       }
     },
     {
       "id": "q_mix_06",
-      "query": "How does RecursiveMarkdownChunker preserve context breadcrumbs when splitting documentation?",
+      "query": "How does Distribution-Based Score Fusion differ from RRF when merging hybrid search scores?",
       "category": "mixed",
-      "description": "Combines class identifier with chunking context explanation",
+      "description": "Named fusion method + comparison to RRF",
       "ground_truth_relevance": {
-        "chunk_heading_metadata_chunking": 2
+        "chunk_dbsf_fusion": 2,
+        "chunk_rrf_cormack": 1
       }
     },
     {
       "id": "q_mix_07",
-      "query": "How does Trafilatura extract clean markdown content and strip navigation boilerplate from HTML?",
+      "query": "How does PagedAttention eliminate KV cache fragmentation in vLLM serving?",
       "category": "mixed",
-      "description": "Combines library name with cleaning heuristics",
+      "description": "Named system + block table memory management",
       "ground_truth_relevance": {
-        "chunk_trafilatura_extraction": 2
+        "chunk_paged_attention_vllm": 2
       }
     },
     {
       "id": "q_mix_08",
-      "query": "What are the core differences in transport between MCP stdio and SSE connections?",
+      "query": "Why does AWQ scale channels instead of storing 1% salient weights in mixed precision?",
       "category": "mixed",
-      "description": "Combines protocol name with transport protocol names",
+      "description": "Named PTQ method + design rationale",
       "ground_truth_relevance": {
-        "chunk_mcp_transports": 2
+        "chunk_awq_salient": 2
+      }
+    },
+    {
+      "id": "q_mix_09",
+      "query": "How does DoRA improve on LoRA without adding inference latency after weight merging?",
+      "category": "mixed",
+      "description": "Named PEFT method + magnitude/direction decomposition",
+      "ground_truth_relevance": {
+        "chunk_dora_weight_decomp": 2,
+        "chunk_lora_rank_alpha": 1
+      }
+    },
+    {
+      "id": "q_mix_10",
+      "query": "How does ColBERT MaxSim bridge the gap between bi-encoders and cross-encoders?",
+      "category": "mixed",
+      "description": "Named multi-vector model + late interaction mechanism",
+      "ground_truth_relevance": {
+        "chunk_colbert_late_interaction": 2,
+        "chunk_bge_reranker_base": 1
+      }
+    },
+    {
+      "id": "q_mix_11",
+      "query": "How does XDP in eBPF drop DDoS packets faster than standard Linux kernel networking?",
+      "category": "mixed",
+      "description": "Named kernel tech + pre-sk_buff execution",
+      "ground_truth_relevance": {
+        "chunk_ebpf_xdp_packet": 2
+      }
+    },
+    {
+      "id": "q_mix_12",
+      "query": "Why does QUIC 0-RTT early data pose a replay risk for non-idempotent HTTP requests?",
+      "category": "mixed",
+      "description": "Named protocol feature + security tradeoff",
+      "ground_truth_relevance": {
+        "chunk_quic_0rtt_replay": 2
+      }
+    },
+    {
+      "id": "q_mix_13",
+      "query": "How does Apple M3 Max unified memory enable running 70B models locally without a discrete GPU?",
+      "category": "mixed",
+      "description": "Named SoC + unified memory bandwidth",
+      "ground_truth_relevance": {
+        "chunk_apple_m3_max": 2
+      }
+    },
+    {
+      "id": "q_mix_14",
+      "query": "How does SmoothQuant make W8A8 INT8 matrix multiplication lossless despite activation outliers?",
+      "category": "mixed",
+      "description": "Named quantization method + outlier migration",
+      "ground_truth_relevance": {
+        "chunk_smoothquant_w8a8": 2
+      }
+    },
+    {
+      "id": "q_mix_15",
+      "query": "How does Trafilatura improve web RAG ingestion compared to raw BeautifulSoup heuristics?",
+      "category": "mixed",
+      "description": "Named extractor + boilerplate removal",
+      "ground_truth_relevance": {
+        "chunk_trafilatura_extraction": 2,
+        "chunk_readability_boilerplate": 1
+      }
+    },
+    {
+      "id": "q_mix_16",
+      "query": "How does Contextual Retrieval prevent orphan pronouns in chunks from hurting hybrid search?",
+      "category": "mixed",
+      "description": "Named RAG technique + header prepending",
+      "ground_truth_relevance": {
+        "chunk_contextual_retrieval": 2
+      }
+    },
+    {
+      "id": "q_multi_01",
+      "query": "Compare sulfide, oxide garnet, and halide solid electrolytes for conductivity, air stability, and cathode compatibility",
+      "category": "multi_aspect",
+      "description": "Cross-document synthesis across three solid electrolyte families",
+      "ground_truth_relevance": {
+        "chunk_sulfide_electrolyte": 2,
+        "chunk_oxide_electrolyte": 2,
+        "chunk_halide_electrolytes": 2,
+        "chunk_argyrodite_li6ps5cl": 1
+      }
+    },
+    {
+      "id": "q_multi_02",
+      "query": "What architectural techniques reduce KV cache memory in transformer attention and LLM serving engines?",
+      "category": "multi_aspect",
+      "description": "Combines attention-level compression (MLA/GQA/MQA) and serving-level (PagedAttention)",
+      "ground_truth_relevance": {
+        "chunk_deepseek_mla": 2,
+        "chunk_gqa_ainslie": 2,
+        "chunk_paged_attention_vllm": 2,
+        "chunk_mqa_shazeer": 1
+      }
+    },
+    {
+      "id": "q_multi_03",
+      "query": "Compare BitNet b1.58 weight quantization, activation quantization, and CPU inference kernels",
+      "category": "multi_aspect",
+      "description": "Requires all three BitNet architecture & kernel chunks",
+      "ground_truth_relevance": {
+        "chunk_bitnet_b158_arch": 2,
+        "chunk_bitnet_activations": 2,
+        "chunk_bitnet_cpp_kernels": 2
+      }
+    },
+    {
+      "id": "q_multi_04",
+      "query": "Compare QLoRA, LoRA, and DoRA memory efficiency and accuracy tradeoffs for fine-tuning",
+      "category": "multi_aspect",
+      "description": "Requires PEFT comparison across 3+ chunks",
+      "ground_truth_relevance": {
+        "chunk_qlora_vram_opt": 2,
+        "chunk_lora_rank_alpha": 2,
+        "chunk_dora_weight_decomp": 2,
+        "chunk_qlora_double_quant": 1
+      }
+    },
+    {
+      "id": "q_multi_05",
+      "query": "What security defenses protect an autonomous web-scraping LLM agent against SSRF, DNS rebinding, and indirect prompt injection?",
+      "category": "multi_aspect",
+      "description": "Multi-threat agent security synthesis",
+      "ground_truth_relevance": {
+        "chunk_ssrf_guardrails": 2,
+        "chunk_dns_rebinding_ssrf": 2,
+        "chunk_prompt_injection_indirect": 2,
+        "chunk_cloud_metadata_imds": 1
+      }
+    },
+    {
+      "id": "q_multi_06",
+      "query": "Compare MCP primitives, transports, and how MCP differs from OpenAI Function Calling and A2A",
+      "category": "multi_aspect",
+      "description": "Agentic protocol landscape across 4 chunks",
+      "ground_truth_relevance": {
+        "chunk_mcp_protocol_arch": 2,
+        "chunk_mcp_transports": 1,
+        "chunk_openai_func_calling": 2,
+        "chunk_a2a_protocol": 2
+      }
+    },
+    {
+      "id": "q_multi_07",
+      "query": "Compare Intel Loihi 2, SpiNNaker2, and IBM TrueNorth neuromorphic chip architectures",
+      "category": "multi_aspect",
+      "description": "Three-way neuromorphic hardware comparison",
+      "ground_truth_relevance": {
+        "chunk_loihi2_neuromorphic": 2,
+        "chunk_spinnaker2_neuromorphic": 2,
+        "chunk_truenorth_ibm": 2
+      }
+    },
+    {
+      "id": "q_multi_08",
+      "query": "Compare post-quantum NIST standards ML-KEM and ML-DSA and how hybrid TLS 1.3 deploys them",
+      "category": "multi_aspect",
+      "description": "Post-quantum cryptography migration across 3 chunks",
+      "ground_truth_relevance": {
+        "chunk_ml_kem_kyber": 2,
+        "chunk_ml_dsa_dilithium": 2,
+        "chunk_x25519_hybrid_tls": 2
+      }
+    },
+    {
+      "id": "q_multi_09",
+      "query": "How do dense bi-encoders, BM25/SPLADE sparse vectors, RRF fusion, and cross-encoder rerankers work together in modern RAG?",
+      "category": "multi_aspect",
+      "description": "End-to-end two-stage hybrid RAG pipeline",
+      "ground_truth_relevance": {
+        "chunk_bge_small_v15": 2,
+        "chunk_bm25_okapi": 1,
+        "chunk_rrf_cormack": 2,
+        "chunk_bge_reranker_base": 2
+      }
+    },
+    {
+      "id": "q_multi_10",
+      "query": "Compare HNSW graph indexing, IVF-PQ, and Qdrant binary quantization for vector database memory and recall tradeoffs",
+      "category": "multi_aspect",
+      "description": "Vector DB indexing and quantization tradeoffs",
+      "ground_truth_relevance": {
+        "chunk_hnsw_graph": 2,
+        "chunk_ivf_pq_faiss": 2,
+        "chunk_qdrant_binary_quant": 2
+      }
+    },
+    {
+      "id": "q_multi_11",
+      "query": "Compare NVIDIA H100 SXM5, L40S PCIe, and AMD Instinct MI300X memory bandwidth and capacity for LLM inference",
+      "category": "multi_aspect",
+      "description": "Data center GPU memory specs comparison",
+      "ground_truth_relevance": {
+        "chunk_h100_sxm": 2,
+        "chunk_l40s_pcie": 2,
+        "chunk_mi300x_amd": 2
+      }
+    },
+    {
+      "id": "q_multi_12",
+      "query": "What scheduling and decoding techniques improve LLM serving throughput and inter-token latency?",
+      "category": "multi_aspect",
+      "description": "Continuous batching, chunked prefill, and speculative decoding",
+      "ground_truth_relevance": {
+        "chunk_continuous_batching": 2,
+        "chunk_chunked_prefill": 2,
+        "chunk_speculative_decoding": 2
       }
     }
   ]
