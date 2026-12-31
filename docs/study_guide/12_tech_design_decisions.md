@@ -29,8 +29,8 @@ flowchart LR
 
 ### 2.1 `uv` + PEP 735 `[dependency-groups]` + `hatchling`
 
-- **Role & Anchors:** Manages deterministic virtualenvs, lockfile resolution ([`uv.lock`](../../uv.lock)), wheel packaging across 7 top-level packages (`agent`, `mcp_server`, `rag`, `api`, `finetuning`, `eval`, `telemetry`), and split dependency groups (`finetuning`, `eval`, `dev`) in [`pyproject.toml`](../../pyproject.toml#L1-L70).
-- **Why Chosen:** Separating heavy CUDA training wheels (`torch`, `bitsandbytes`, `peft`, `trl`, `gguf`) and evaluation packages (`ragas`, `langchain-openai`) into `[dependency-groups]` ([`pyproject.toml`](../../pyproject.toml#L33-L55)) keeps core inference installs fast and lightweight, while `hatchling` builds all 7 modules cleanly without forcing a nested `src/` directory.
+- **Role & Anchors:** Manages deterministic virtualenvs, lockfile resolution ([`uv.lock`](../../uv.lock)), wheel packaging across 7 top-level packages (`agent`, `mcp_server`, `rag`, `api`, `finetuning`, `eval`, `telemetry`), and split dependency groups (`finetuning`, `eval`, `dev`) in [`pyproject.toml`](../../pyproject.toml#L1-L74).
+- **Why Chosen:** Separating heavy CUDA training wheels (`torch`, `bitsandbytes`, `peft`, `trl`, `gguf`) and evaluation packages (`ragas`, `langchain-openai`) into `[dependency-groups]` ([`pyproject.toml`](../../pyproject.toml#L37-L59)) keeps core inference installs fast and lightweight, while `hatchling` builds all 7 modules cleanly without forcing a nested `src/` directory.
 
 | Alternative | Why NOT Chosen |
 | :--- | :--- |
@@ -38,7 +38,7 @@ flowchart LR
 | **Poetry** | Slower solver and historically non-standard `tool.poetry` table; PEP 735 `[dependency-groups]` in `uv` matches modern Python packaging standards directly. |
 | **Conda / Mamba** | Heavy environment activation overhead and awkward mixing with PyPI-only LLM wheels (`fastembed`, `langgraph`, `arize-phoenix`, `ragas`). |
 
-- **Repo Quirk & Guard:** Standard `pip install -e .[dev]` does not read PEP 735 `[dependency-groups]`; contributors must use `uv sync --group <name>` (or a PEP 735-aware installer). Also, `pyproject.toml` pins `asyncio_mode = "auto"` ([`pyproject.toml`](../../pyproject.toml#L68-L70)) so async tests run cleanly without boilerplate decorators.
+- **Repo Quirk & Guard:** Standard `pip install -e .[dev]` does not read PEP 735 `[dependency-groups]`; contributors must use `uv sync --group <name>` (or a PEP 735-aware installer). Also, `pyproject.toml` pins `asyncio_mode = "auto"` ([`pyproject.toml`](../../pyproject.toml#L72-L74)) so async tests run cleanly without boilerplate decorators.
 - **Migration Trigger:** If distributing standalone pre-built Python binaries for non-developer end users without `uv` installed, package the backend via PyInstaller/Nuitka inside the Tauri bundle.
 
 ---

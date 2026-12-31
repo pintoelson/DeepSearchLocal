@@ -18,7 +18,7 @@
 
 Read these files in sequence to lock down the project boundaries before reading Python code:
 
-1. [pyproject.toml](../../pyproject.toml#L1-L70) — Dependency splits, build targets, linter & async pytest config
+1. [pyproject.toml](../../pyproject.toml#L1-L74) — Dependency splits, `[project.urls]`, build targets, linter & async pytest config
 2. [docker-compose.yml](../../docker-compose.yml#L1-L17) — Qdrant container ports and persistent volume mapping
 3. [.env.example](../../.env.example#L1-L52) — All runtime configuration keys and default endpoints
 4. [Modelfile](../../Modelfile#L1-L27) — Qwen ChatML prompt template, `num_ctx 4096`, and stop tokens
@@ -41,7 +41,7 @@ flowchart LR
 
 ## 4. File-by-File, Block-by-Block Deep Dive
 
-### 4.1 [pyproject.toml](../../pyproject.toml) (70 lines)
+### 4.1 [pyproject.toml](../../pyproject.toml) (74 lines)
 
 Defines the `deepsearch-local` package metadata, `uv` dependency groups, Hatchling wheel packaging, Ruff formatting rules, and Pytest async configuration.
 
@@ -50,13 +50,13 @@ Defines the `deepsearch-local` package metadata, `uv` dependency groups, Hatchli
   - Bundles the live execution stack cleanly into default `dependencies`: web API (`fastapi`, `uvicorn[standard]`, `sse-starlette`), agent orchestration (`langgraph`, `pydantic`, `pydantic-settings`), network/scraping (`httpx`, `mcp`, `ddgs`, `trafilatura`, `beautifulsoup4`), CPU-offloaded RAG (`qdrant-client>=1.17.0`, `rank-bm25`, `sentence-transformers`, `fastembed`), and LLMOps (`arize-phoenix`, `openinference-instrumentation-langchain`, `openai`, `python-dotenv`).
   - **Design Rationale ("Why"):** Keeping `fastembed` and `sentence-transformers` in core dependencies while isolating `torch`/`bitsandbytes`/`peft`/`trl` inside `[dependency-groups]` avoids forcing heavy CUDA training libraries onto lightweight inference or CI environments. Wait—note `sentence-transformers` pulls PyTorch at runtime if not CPU-pinned, while `fastembed` runs lightweight ONNX Runtime on CPU.
 
-- **Optional Dependency Groups (`uv sync --group ...`)** ([pyproject.toml](../../pyproject.toml#L33-L55))
+- **Optional Dependency Groups (`uv sync --group ...`)** ([pyproject.toml](../../pyproject.toml#L37-L59))
   - `finetuning` (`L34-L43`): `torch`, `transformers`, `peft`, `trl`, `bitsandbytes`, `accelerate`, `datasets`, `gguf`.
   - `eval` (`L44-L49`): `openai`, `ragas>=0.4.0`, `datasets`, `langchain-openai`.
   - `dev` (`L50-L55`): `pytest`, `pytest-asyncio`, `ruff`, `mypy`.
   - **Invariants & Edge Cases:** Uses PEP 735 `[dependency-groups]` (supported natively by `uv sync --group`), not `[project.optional-dependencies]`. Standard `pip install -e .[dev]` will not see `[dependency-groups]` unless using `uv` or a modern PEP 735 installer.
 
-- **Build Targets, Linter & Pytest Settings** ([pyproject.toml](../../pyproject.toml#L57-L70))
+- **Build Targets, Linter & Pytest Settings** ([pyproject.toml](../../pyproject.toml#L61-L74))
   - `[tool.hatch.build.targets.wheel]` (`L61-L62`) explicitly lists `["agent", "mcp_server", "rag", "api", "finetuning", "eval", "telemetry"]` so all 7 top-level Python packages are importable in editable installs without a `src/` wrapper.
   - `[tool.ruff]` (`L64-L66`) enforces `line-length = 100` and `target-version = "py311"`.
   - `[tool.pytest.ini_options]` (`L68-L70`) sets `asyncio_mode = "auto"`, meaning `async def test_*` functions in `tests/` execute as coroutines automatically even without per-test `@pytest.mark.asyncio` decorators.
