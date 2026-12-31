@@ -56,7 +56,7 @@ flowchart TD
 ```
 
 ### Server vs. Client Component Separation
-- **Root Layout (`app/layout.tsx` — Server Component):** Injects `katex/dist/katex.min.css`, `globals.css`, page metadata, and the dark base viewport layout without shipping client-side state logic.
+- **Root Layout (`app/layout.tsx` — Server Component):** Injects `katex/dist/katex.min.css`, `globals.css`, page metadata (including `manifest.json` and `web/public/` icons), and the dark base viewport layout without shipping client-side state logic.
 - **Interactive Workbench (`app/page.tsx` & `components/workbench/*` — `'use client'`):** Manages health polling (`1.5 s` while booting/starting services, `15 s` steady-state), persisted provider settings in `localStorage`, session loading, and live SSE streaming.
 
 ---
@@ -145,7 +145,7 @@ By default (`devMode = false`), the workbench presents a **Customer-Centric UI**
 
 | Module Path | Status | Responsibility |
 | :--- | :--- | :--- |
-| `web/app/layout.tsx` | **Implemented** | Root Server Component shell importing `katex/dist/katex.min.css`, `globals.css`, and metadata. |
+| `web/app/layout.tsx` | **Implemented** | Root Server Component shell importing `katex/dist/katex.min.css`, `globals.css`, and metadata (icons + `manifest.json`). |
 | `web/app/page.tsx` | **Implemented** | `WorkbenchPage` coordinating sessions, health polling, provider config, and SSE runs. |
 | `web/lib/sse-client.ts` | **Implemented** | Fetch `ReadableStream` SSE parser with `rAF` batching and `section_sync`/`chunk_preview` handling. |
 | `web/lib/api-client.ts` | **Implemented** | REST helpers (`/health`, `/api/models`, `/api/sessions`, `/api/services`) + Tauri export/trace bridges. |

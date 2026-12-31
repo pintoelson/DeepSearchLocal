@@ -28,7 +28,7 @@ Read from build configs and shared types -> streaming & Markdown libs -> Workben
 4. [web/lib/sse-client.ts](../../web/lib/sse-client.ts#L1-L257) — Fetch `ReadableStream` SSE parser + `rAF` batcher
 5. [web/lib/report-sections.ts](../../web/lib/report-sections.ts#L1-L183) — Section draft state machine & live `chunk_preview` numbering
 6. [web/lib/remark-citations.ts](../../web/lib/remark-citations.ts#L1-L84) & [web/lib/markdown-utils.ts](../../web/lib/markdown-utils.ts#L1-L37) — MDAST citation & KaTeX helpers
-7. [web/app/layout.tsx](../../web/app/layout.tsx#L1-L22), [web/app/globals.css](../../web/app/globals.css#L1-L292), [web/app/page.tsx](../../web/app/page.tsx#L1-L708) — Master workbench state & Customer/Developer Mode orchestration
+7. [web/app/layout.tsx](../../web/app/layout.tsx#L1-L33), [web/app/globals.css](../../web/app/globals.css#L1-L292), [web/public/manifest.json](../../web/public/manifest.json#L1-L16), [web/app/page.tsx](../../web/app/page.tsx#L1-L708) — Master workbench state, PWA icons/manifest & Customer/Developer Mode orchestration
 8. Workbench UI components (`web/components/workbench/`): `TopBar.tsx`, `LeftSidebar.tsx`, `ComposerBar.tsx`, `ReportCanvas.tsx`, `CitationPopover.tsx`, `AgentInspector.tsx`, `ProviderModal.tsx`, `StatusBar.tsx`
 9. Tauri v2 shell (`src-tauri/`): `Cargo.toml`, `tauri.conf.json`, `tauri.dev.conf.json`, `capabilities/default.json`, `build.rs`, `src/main.rs`, `src/lib.rs`
 
@@ -60,7 +60,7 @@ flowchart TD
 - **[web/next.config.mjs](../../web/next.config.mjs) (10L):** Sets `output: "export"` (`L4`) and `images: { unoptimized: true }` (`L5-L7`) so Next.js compiles to static HTML/JS/CSS in `web/out/`—required by both Tauri's `frontendDist` and FastAPI's optional `SERVE_STATIC_WEB` mount.
 - **[web/tailwind.config.ts](../../web/tailwind.config.ts) (48L):** Defines the dark IDE palette tokens (`rail: #0c0d10`, `canvas: #111216`, `panel: #16181e`, `elevated: #1e212a`, `hairline: #242732`, `accent: #5b8def`, `ink.*`) and Inter / JetBrains Mono font stacks.
 - **[web/tsconfig.json](../../web/tsconfig.json) (26L), [postcss.config.js](../../web/postcss.config.js) (6L), [.eslintrc.json](../../web/.eslintrc.json) (3L):** Strict TypeScript with `@/*` path alias (`L21`), Tailwind + Autoprefixer, and `next/core-web-vitals` linting.
-- **[web/app/layout.tsx](../../web/app/layout.tsx) (22L) & [web/app/globals.css](../../web/app/globals.css) (292L):** Server Component shell exporting Next.js `metadata` (`L4-L7`), importing `katex/dist/katex.min.css` globally (`L2`), custom scrollbar styles (`L30-L46`), `.workbench-prose` (Obsidian dark) and `.workbench-prose-paper` (light reading theme) styles (`L49-L237`), and `@media print` academic PDF layout rules hiding `.no-print` chrome (`L240-L292`).
+- **[web/app/layout.tsx](../../web/app/layout.tsx) (33L), [web/public/manifest.json](../../web/public/manifest.json) (16L) & [web/app/globals.css](../../web/app/globals.css) (292L):** Server Component shell exporting Next.js `metadata` (`L5-L19`, including `manifest: "/manifest.json"` and `icons` for `favicon.ico`, `icon-192.png`, `icon-512.png`, and `apple-touch-icon.png` served from `web/public/`), importing `katex/dist/katex.min.css` globally (`L2`), custom scrollbar styles (`L30-L46`), `.workbench-prose` (Obsidian dark) and `.workbench-prose-paper` (light reading theme) styles (`L49-L237`), and `@media print` academic PDF layout rules hiding `.no-print` chrome (`L240-L292`).
 
 ---
 
