@@ -39,15 +39,17 @@ Evaluated across technical research topics in [`eval/results/latest_agent_ragas.
 | **`ollama:qwen3.5:4b`** (local) | **0.960** | 0.808 | 0.981 | 0.999 | 0.911 | 444.7 |
 | **`gpt-oss-120b`** (cloud baseline) | 0.940 | **0.840** | **0.994** | **1.000** | **0.925** | 341.9 |
 
-### 2. Hybrid Retrieval Benchmark
-Evaluated in [`eval/results/latest_retrieval.md`](eval/results/latest_retrieval.md) across Conceptual, Lexical, Mixed, and Multi-Aspect queries:
+### 2. Hybrid Retrieval Benchmark (BEIR SciFact)
+Evaluated on the public **BEIR SciFact** test split in [`eval/results/beir_scifact/latest_retrieval.md`](eval/results/beir_scifact/latest_retrieval.md) (CPU-offloaded Qdrant dense + sparse BM25 + `bge-reranker-base`):
 
-| Retrieval Mode | MRR | Hit Rate@1 | Recall@5 | NDCG@5 | Mean Latency |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| `dense_only` | 0.9200 | 0.8833 | 0.9111 | 0.8982 | 6.76 ms |
-| `sparse_only` (BM25) | 0.9750 | 0.9500 | 0.9403 | 0.9544 | **1.79 ms** |
-| `hybrid_rrf` | 0.9611 | 0.9333 | 0.9486 | 0.9411 | 10.14 ms |
-| `hybrid_rrf_reranked` (`bge-reranker-base` CPU) | **1.0000** | **1.0000** | **0.9611** | **0.9749** | 1443.85 ms |
+| Retrieval Mode | MRR | Hit Rate@1 | Recall@5 | NDCG@5 | NDCG@10 | Mean Latency |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `dense_only` (`bge-small-en-v1.5`) | 0.6873 | 0.6133 | 0.7669 | 0.6950 | 0.7208 | 62.43 ms |
+| `sparse_only` (BM25) | 0.6471 | 0.5500 | 0.7459 | 0.6610 | 0.6830 | **14.22 ms** |
+| `hybrid_rrf` | 0.6970 | 0.6133 | 0.7832 | 0.7031 | 0.7321 | 115.12 ms |
+| `hybrid_rrf_reranked` (`bge-reranker-base` CPU) | **0.7047** | **0.6167** | **0.8164** | **0.7197** | **0.7408** | 3562.71 ms |
+
+> **Key trade-off:** Hybrid RRF lifts `Recall@5` (`0.7669` → `0.7832`) at `115 ms` mean latency without score calibration. Stage-2 CPU cross-encoder reranking lifts `Recall@5` to `0.8164` and `NDCG@10` to `0.7408` at `3.56 s` mean latency—worthwhile for deep-research batch synthesis while skippable for low-latency interactive queries. See also the internal diagnostic ablation in [`eval/results/latest_retrieval.md`](eval/results/latest_retrieval.md).
 
 ---
 
@@ -201,6 +203,10 @@ uv run python -m eval.run_benchmark --mode tasks
 
 # End-to-end LangGraph agent benchmark with Ragas + deterministic metrics (25-topic dataset)
 uv run python -m eval.run_benchmark --mode agent
+
+# BEIR SciFact hybrid retrieval ablation benchmark
+uv run python -m eval.import_beir_subset --dataset scifact --split test
+uv run python -m eval.run_retrieval_benchmark --dataset ./eval/beir_scifact_dataset.json --output-dir ./eval/results/beir_scifact
 ```
 
 ---

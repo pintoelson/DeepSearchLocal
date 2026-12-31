@@ -93,3 +93,7 @@ eval/results/agent_ragas_partial_report.md
 eval/results/agent_ragas_results_*.json
 eval/results/latest_agent_ragas.json
 eval/results/agent_ragas_report_20261214_170514.md
+
+# Generated BEIR datasets and download cache
+eval/beir_*.json
+.cache/

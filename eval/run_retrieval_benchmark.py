@@ -197,10 +197,11 @@ def format_markdown_report(results: list[dict[str, Any]], timestamp_str: str) ->
         )
 
     lines.append("\n## 2. Category-Level Performance (MRR / NDCG@5)\n")
-    lines.append("| Category | Dense Only | Sparse Only | Hybrid RRF | Hybrid + Reranker |")
-    lines.append("| :--- | :--- | :--- | :--- | :--- |")
+    mode_headers = " | ".join(r["mode"] for r in results)
+    mode_sep = " | ".join(":---" for _ in results)
+    lines.append(f"| Category | {mode_headers} |")
+    lines.append(f"| :--- | {mode_sep} |")
 
-    modes = [r["mode"] for r in results]
     categories = sorted(list(results[0]["category_metrics"].keys()))
 
     for cat in categories:
@@ -221,13 +222,19 @@ def format_markdown_report(results: list[dict[str, Any]], timestamp_str: str) ->
 
     if dense and sparse:
         d_mrr, s_mrr = dense["overall_metrics"]["mrr"], sparse["overall_metrics"]["mrr"]
-        d_lex = dense["category_metrics"].get("lexical", {}).get("mrr", 0.0)
-        s_lex = sparse["category_metrics"].get("lexical", {}).get("mrr", 0.0)
-        lines.append(
-            f"1. **Dense vs. Sparse Modality Tradeoff:** Sparse BM25 achieves MRR `{s_mrr:.4f}` "
-            f"(Lexical MRR `{s_lex:.3f}`) vs. Dense-only MRR `{d_mrr:.4f}` (Lexical MRR `{d_lex:.3f}`), "
-            f"confirming that exact identifiers and formulas suffer semantic drift under dense-only retrieval."
-        )
+        if "lexical" in dense["category_metrics"] or "lexical" in sparse["category_metrics"]:
+            d_lex = dense["category_metrics"].get("lexical", {}).get("mrr", 0.0)
+            s_lex = sparse["category_metrics"].get("lexical", {}).get("mrr", 0.0)
+            lines.append(
+                f"1. **Dense vs. Sparse Modality Tradeoff:** Sparse BM25 achieves MRR `{s_mrr:.4f}` "
+                f"(Lexical MRR `{s_lex:.3f}`) vs. Dense-only MRR `{d_mrr:.4f}` (Lexical MRR `{d_lex:.3f}`), "
+                f"confirming that exact identifiers and formulas suffer semantic drift under dense-only retrieval."
+            )
+        else:
+            lines.append(
+                f"1. **Dense vs. Sparse Modality Tradeoff:** Dense-only achieves MRR `{d_mrr:.4f}` "
+                f"vs. Sparse BM25 MRR `{s_mrr:.4f}`, showing complementary semantic and lexical strengths across retrieval modes."
+            )
     if hybrid and dense:
         h_rec = hybrid["overall_metrics"]["recall@5"]
         d_rec = dense["overall_metrics"]["recall@5"]
@@ -265,6 +272,7 @@ def run_benchmarks(
     output_dir: str = "./eval/results",
     top_k: int = 10,
     prefetch_pool: int = 15,
+    modes: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Execute full retrieval ablation benchmark suite."""
     data = load_retrieval_dataset(dataset_path)
@@ -277,23 +285,23 @@ def run_benchmarks(
     session_id = f"bench_retrieval_{int(time.time())}"
     store = EphemeralVectorStore(use_memory=True)
 
+    selected_modes = modes or ["dense_only", "sparse_only", "hybrid_rrf", "hybrid_rrf_reranked"]
+
     with store.session(session_id):
         console.print("[dim]Indexing corpus into ephemeral in-memory Qdrant collection...[/dim]")
         prepare_benchmark_collection(store, corpus, session_id)
         console.print("[dim]Corpus indexed successfully.[/dim]")
 
         retriever = HybridRetriever(vector_store=store, rrf_k=60)
-        reranker = CrossEncoderReranker()
+        reranker = CrossEncoderReranker() if "hybrid_rrf_reranked" in selected_modes else None
 
-        modes_to_test = [
-            ("dense_only", None),
-            ("sparse_only", None),
-            ("hybrid_rrf", None),
-            ("hybrid_rrf_reranked", reranker),
+        mode_map = [
+            (m, reranker if m == "hybrid_rrf_reranked" else None)
+            for m in selected_modes
         ]
 
         benchmark_results = []
-        for mode_name, r_instance in modes_to_test:
+        for mode_name, r_instance in mode_map:
             console.print(f"Evaluating mode: [bold yellow]{mode_name}[/bold yellow]...")
             res = run_benchmark_for_mode(
                 mode_name=mode_name,
@@ -366,6 +374,13 @@ def main() -> None:
     parser.add_argument("--output-dir", type=str, default="./eval/results", help="Directory to save benchmark reports")
     parser.add_argument("--top-k", type=int, default=10, help="Number of retrieved chunks to evaluate")
     parser.add_argument("--prefetch-pool", type=int, default=15, help="Prefetch pool for reranking stage")
+    parser.add_argument(
+        "--modes",
+        nargs="+",
+        default=None,
+        choices=["dense_only", "sparse_only", "hybrid_rrf", "hybrid_rrf_reranked"],
+        help="Optional subset of retrieval modes to benchmark",
+    )
 
     args = parser.parse_args()
     run_benchmarks(
@@ -373,6 +388,7 @@ def main() -> None:
         output_dir=args.output_dir,
         top_k=args.top_k,
         prefetch_pool=args.prefetch_pool,
+        modes=args.modes,
     )
 
 

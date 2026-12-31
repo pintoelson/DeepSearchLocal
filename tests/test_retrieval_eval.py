@@ -93,7 +93,16 @@ def test_run_retrieval_benchmark_integration(tmp_path):
     assert "hybrid_rrf_reranked" in mode_names
 
     for r in results:
-        assert r["query_count"] == 60
+        assert r["query_count"] == 100
         assert "mrr" in r["overall_metrics"]
         assert "hit_rate@5" in r["overall_metrics"]
         assert r["latency"]["mean_ms"] > 0
+
+
+def test_validate_retrieval_dataset():
+    """Verify the retrieval benchmark dataset passes schema and referential integrity checks."""
+    from eval.validate_retrieval_dataset import validate_dataset
+
+    summary = validate_dataset("./eval/retrieval_benchmark_dataset.json")
+    assert summary["corpus_count"] >= 450
+    assert summary["query_count"] == 100
