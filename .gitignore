@@ -89,6 +89,7 @@ temp/
 eval/results/*checkpoint*.jsonl
 eval/results/agent_ragas_partial_report.md
 
-# Large raw timestamped agent Ragas result JSONs (keep .md reports & latest_agent_ragas.json)
+# Large raw timestamped agent Ragas result JSONs (keep .md reports)
 eval/results/agent_ragas_results_*.json
+eval/results/latest_agent_ragas.json
 eval/results/agent_ragas_report_20261214_170514.md

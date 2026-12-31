@@ -6,7 +6,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [
-    { name = "DeepSearch-Local Team" }
+    { name = "Elson Pinto" }
 ]
 dependencies = [
     "fastapi>=0.115.0",
@@ -29,6 +29,10 @@ dependencies = [
     "sse-starlette>=2.1.0",
     "fastembed>=0.4.0",
 ]
+
+[project.urls]
+Repository = "https://github.com/pintoelson/DeepSearchLocal"
+Documentation = "https://github.com/pintoelson/DeepSearchLocal/blob/main/docs/study_guide/00_INDEX.md"
 
 [dependency-groups]
 finetuning = [
